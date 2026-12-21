@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="lpBase" cx="38%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#ff8ac6"/>
+      <stop offset="55%" stop-color="#f5227a"/>
+      <stop offset="100%" stop-color="#9e0047"/>
+    </radialGradient>
+    <linearGradient id="lpStick" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e8e2ea"/>
+      <stop offset="40%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#bfb4c4"/>
+    </linearGradient>
+    <radialGradient id="lpGlow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#fff0f8" stop-opacity="0.7"/>
+      <stop offset="70%" stop-color="#ff69b4" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ff69b4" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="lpHeadClip">
+      <circle cx="118" cy="114" r="88"/>
+    </clipPath>
+    <filter id="lpShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#5c002d" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <circle cx="118" cy="114" r="110" fill="url(#lpGlow)"/>
+  <g filter="url(#lpShadow)">
+    <!-- Striped candy stick -->
+    <g transform="rotate(42 184 184)">
+      <rect x="172" y="132" width="24" height="106" rx="12" fill="url(#lpStick)" stroke="#8c7a91" stroke-width="3.5"/>
+      <path d="M172 152 L196 142 M172 176 L196 166 M172 200 L196 190 M172 222 L196 212"
+            stroke="#ff2e88" stroke-width="6" opacity="0.78"/>
+    </g>
+    <!-- Lollipop candy disc -->
+    <circle cx="118" cy="114" r="88" fill="url(#lpBase)" stroke="#fff5fa" stroke-width="8"/>
+    <g clip-path="url(#lpHeadClip)">
+      <!-- Thick crisp white swirl arms -->
+      <path d="M118 114
+               C118 100 134 96 142 106
+               C152 118 144 140 124 144
+               C98 149 78 128 82 100
+               C87 68 122 50 156 60
+               C194 71 210 114 194 152
+               C176 196 122 212 76 188
+               C28 163 14 102 42 54"
+            stroke="#fff7fc" stroke-width="24" stroke-linecap="round" fill="none"/>
+      <path d="M118 114
+               C118 100 134 96 142 106
+               C152 118 144 140 124 144
+               C98 149 78 128 82 100
+               C87 68 122 50 156 60
+               C194 71 210 114 194 152"
+            stroke="#ffe1f0" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.75"/>
+    </g>
+    <!-- Glossy outer rim & specular dome -->
+    <circle cx="118" cy="114" r="88" fill="none" stroke="#ff5aa3" stroke-width="4" opacity="0.65"/>
+    <circle cx="118" cy="114" r="91" fill="none" stroke="#7d0036" stroke-width="4" opacity="0.8"/>
+    <ellipse cx="86" cy="68" rx="34" ry="18" transform="rotate(-30 86 68)" fill="#ffffff" opacity="0.48"/>
+    <circle cx="62" cy="90" r="8" fill="#ffffff" opacity="0.65"/>
+    <!-- Sparkle accents -->
+    <path d="M190 44 L194 56 L206 60 L194 64 L190 76 L186 64 L174 60 L186 56 Z" fill="#fff8b0"/>
+    <path d="M44 166 L47 174 L55 177 L47 180 L44 188 L41 180 L33 177 L41 174 Z" fill="#fff8b0"/>
+  </g>
+</svg>

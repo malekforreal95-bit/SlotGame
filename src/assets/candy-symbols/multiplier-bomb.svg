@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="mbSphere" cx="35%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#ffe57f"/>
+      <stop offset="22%" stop-color="#ff6b9e"/>
+      <stop offset="48%" stop-color="#a83bff"/>
+      <stop offset="76%" stop-color="#2268f5"/>
+      <stop offset="100%" stop-color="#0f236e"/>
+    </radialGradient>
+    <linearGradient id="mbGold" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9e5a00"/>
+      <stop offset="28%" stop-color="#ffe878"/>
+      <stop offset="52%" stop-color="#fff8d6"/>
+      <stop offset="78%" stop-color="#e39600"/>
+      <stop offset="100%" stop-color="#7a4200"/>
+    </linearGradient>
+    <radialGradient id="mbSpark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#ffe84a"/>
+      <stop offset="75%" stop-color="#ff5b1f" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#ff2e00" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="mbClip">
+      <circle cx="122" cy="144" r="82"/>
+    </clipPath>
+    <filter id="mbShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#17064d" flood-opacity="0.58"/>
+    </filter>
+  </defs>
+  <g filter="url(#mbShadow)">
+    <!-- Curved fuse cord -->
+    <path d="M138 66 C144 42 162 28 188 32" stroke="#d9a157" stroke-width="10" stroke-linecap="round"/>
+    <path d="M138 66 C144 42 162 28 188 32" stroke="#7a4e16" stroke-width="4" stroke-dasharray="6 6" stroke-linecap="round"/>
+    <!-- Fuse spark burst -->
+    <circle cx="192" cy="33" r="28" fill="url(#mbSpark)"/>
+    <path d="M192 8 L197 24 L214 19 L202 32 L216 44 L199 40 L195 57 L186 41 L169 45 L181 33 L169 20 L186 24 Z" fill="#fff68a"/>
+    <circle cx="192" cy="33" r="8" fill="#ffffff"/>
+    <!-- Golden metallic bomb collar -->
+    <rect x="92" y="48" width="60" height="28" rx="9" fill="url(#mbGold)" stroke="#613300" stroke-width="4"/>
+    <rect x="102" y="54" width="40" height="6" rx="3" fill="#fffbd6" opacity="0.7"/>
+    <!-- Rainbow candy sphere -->
+    <circle cx="122" cy="144" r="82" fill="url(#mbSphere)" stroke="#240b63" stroke-width="6"/>
+    <!-- Candy confetti dots & swirls inside sphere -->
+    <g clip-path="url(#mbClip)">
+      <path d="M40 120 Q92 92 152 118 T220 100" stroke="#ffe042" stroke-width="14" opacity="0.35" stroke-linecap="round"/>
+      <path d="M36 168 Q106 144 166 178 T224 156" stroke="#36f5a3" stroke-width="14" opacity="0.32" stroke-linecap="round"/>
+      <circle cx="72" cy="112" r="10" fill="#fff176" opacity="0.88"/>
+      <circle cx="164" cy="108" r="9" fill="#47ffd1" opacity="0.88"/>
+      <circle cx="84" cy="186" r="11" fill="#ff73c7" opacity="0.86"/>
+      <circle cx="166" cy="184" r="10" fill="#ffd94a" opacity="0.88"/>
+      <circle cx="124" cy="96" r="7" fill="#ffffff" opacity="0.75"/>
+      <circle cx="62" cy="148" r="7" fill="#63e6ff" opacity="0.85"/>
+      <circle cx="184" cy="144" r="7" fill="#ff9e42" opacity="0.85"/>
+      <circle cx="124" cy="204" r="8" fill="#80ff84" opacity="0.85"/>
+    </g>
+    <!-- Crisp rim & glossy highlight -->
+    <circle cx="122" cy="144" r="82" fill="none" stroke="#ffd8f5" stroke-width="3.5" opacity="0.55"/>
+    <ellipse cx="86" cy="104" rx="28" ry="14" transform="rotate(-32 86 104)" fill="#ffffff" opacity="0.55"/>
+  </g>
+</svg>

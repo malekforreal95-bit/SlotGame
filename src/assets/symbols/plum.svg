@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="plumGlow" cx="50%" cy="56%" r="48%">
+      <stop offset="0%" stop-color="#e879f9" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#86198f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="plumBody" cx="32%" cy="30%" r="72%">
+      <stop offset="0%" stop-color="#f5d0fe"/>
+      <stop offset="18%" stop-color="#d946ef"/>
+      <stop offset="52%" stop-color="#701a75"/>
+      <stop offset="86%" stop-color="#2e1065"/>
+      <stop offset="100%" stop-color="#4a044e"/>
+    </radialGradient>
+    <linearGradient id="plumLeaf" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#bef264"/>
+      <stop offset="48%" stop-color="#16a34a"/>
+      <stop offset="100%" stop-color="#052e16"/>
+    </linearGradient>
+    <linearGradient id="plumHighlight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#f0abfc" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="plumShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#05000a" flood-opacity="0.72"/>
+    </filter>
+  </defs>
+  <circle cx="128" cy="142" r="102" fill="url(#plumGlow)"/>
+  <g filter="url(#plumShadow)">
+    <!-- Stem -->
+    <path d="M128 76 C128 54 134 38 144 26" stroke="#a16207" stroke-width="9" stroke-linecap="round"/>
+    <!-- Leaf -->
+    <path d="M133 48 C158 30 198 34 210 56 C188 80 154 78 133 58 Z" fill="url(#plumLeaf)" stroke="#052e16" stroke-width="2.5"/>
+    <path d="M138 54 C162 52 184 53 202 57" stroke="#d9f99d" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+    <!-- Plum body -->
+    <path d="M128 70 C74 66 44 106 46 154 C48 198 86 228 128 226 C172 228 208 196 210 152 C212 106 182 66 128 70 Z" fill="url(#plumBody)" stroke="#3b0764" stroke-width="3"/>
+    <!-- Natural plum crease -->
+    <path d="M128 74 C108 118 108 176 128 222" stroke="#2e1065" stroke-width="4" stroke-linecap="round" opacity="0.48"/>
+    <path d="M131 76 C113 118 113 176 131 218" stroke="#f0abfc" stroke-width="2" stroke-linecap="round" opacity="0.22"/>
+    <!-- Glossy bloom -->
+    <ellipse cx="88" cy="118" rx="22" ry="12" fill="url(#plumHighlight)" transform="rotate(-38 88 118)"/>
+    <circle cx="72" cy="144" r="6" fill="#ffffff" opacity="0.68"/>
+    <path d="M188 178 C176 206 148 214 132 212" stroke="#f0abfc" stroke-width="3.5" stroke-linecap="round" opacity="0.4"/>
+    <!-- Glint -->
+    <path d="M88 108 L90 115 L97 117 L90 119 L88 126 L86 119 L79 117 L86 115 Z" fill="#ffffff" opacity="0.92"/>
+  </g>
+</svg>

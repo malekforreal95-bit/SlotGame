@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="grOrb" cx="34%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#c9b0ff"/>
+      <stop offset="28%" stop-color="#6b32ff"/>
+      <stop offset="72%" stop-color="#350da8"/>
+      <stop offset="100%" stop-color="#180359"/>
+    </radialGradient>
+    <linearGradient id="grLeaf" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b8ff66"/>
+      <stop offset="55%" stop-color="#2eb827"/>
+      <stop offset="100%" stop-color="#0f5c0c"/>
+    </linearGradient>
+    <filter id="grShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#16024d" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <g filter="url(#grShadow)">
+    <path d="M126 62 C122 40 130 24 140 18" stroke="#593215" stroke-width="8" stroke-linecap="round"/>
+    <path d="M124 54 C96 24 58 26 42 54 C68 74 100 72 124 54 Z" fill="url(#grLeaf)" stroke="#0f4a0b" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M132 54 C156 22 194 26 212 56 C186 76 154 74 132 54 Z" fill="url(#grLeaf)" stroke="#0f4a0b" stroke-width="4" stroke-linejoin="round"/>
+    <!-- Top row -->
+    <g stroke="#1b045e" stroke-width="4">
+      <circle cx="76" cy="96" r="28" fill="url(#grOrb)"/>
+      <circle cx="128" cy="92" r="29" fill="url(#grOrb)"/>
+      <circle cx="180" cy="96" r="28" fill="url(#grOrb)"/>
+      <!-- Middle row -->
+      <circle cx="94" cy="138" r="29" fill="url(#grOrb)"/>
+      <circle cx="152" cy="138" r="29" fill="url(#grOrb)"/>
+      <!-- Lower row -->
+      <circle cx="106" cy="178" r="27" fill="url(#grOrb)"/>
+      <circle cx="148" cy="178" r="27" fill="url(#grOrb)"/>
+      <!-- Tip -->
+      <circle cx="128" cy="206" r="25" fill="url(#grOrb)"/>
+    </g>
+    <!-- Crisp specular highlights on each grape -->
+    <g fill="#ffffff" opacity="0.82">
+      <ellipse cx="66" cy="84" rx="8" ry="5" transform="rotate(-30 66 84)"/>
+      <ellipse cx="118" cy="80" rx="9" ry="5" transform="rotate(-30 118 80)"/>
+      <ellipse cx="170" cy="84" rx="8" ry="5" transform="rotate(-30 170 84)"/>
+      <ellipse cx="83" cy="126" rx="9" ry="5" transform="rotate(-30 83 126)"/>
+      <ellipse cx="141" cy="126" rx="9" ry="5" transform="rotate(-30 141 126)"/>
+      <ellipse cx="96" cy="167" rx="8" ry="5" transform="rotate(-30 96 167)"/>
+      <ellipse cx="138" cy="167" rx="8" ry="5" transform="rotate(-30 138 167)"/>
+      <ellipse cx="118" cy="195" rx="7" ry="4" transform="rotate(-30 118 195)"/>
+    </g>
+  </g>
+</svg>

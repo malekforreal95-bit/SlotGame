@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="apBody" cx="35%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#ff857a"/>
+      <stop offset="28%" stop-color="#f5222d"/>
+      <stop offset="72%" stop-color="#b80016"/>
+      <stop offset="100%" stop-color="#69000c"/>
+    </radialGradient>
+    <linearGradient id="apLeaf" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b7ff5e"/>
+      <stop offset="50%" stop-color="#38b828"/>
+      <stop offset="100%" stop-color="#14690b"/>
+    </linearGradient>
+    <linearGradient id="apStem" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#522c0c"/>
+      <stop offset="50%" stop-color="#8a4e1c"/>
+      <stop offset="100%" stop-color="#3b1f07"/>
+    </linearGradient>
+    <filter id="apShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#4d000a" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <g filter="url(#apShadow)">
+    <path d="M126 70 C118 46 124 28 134 22 C138 20 144 25 140 31 C134 40 132 54 134 72 Z" fill="url(#apStem)" stroke="#331804" stroke-width="3"/>
+    <path d="M132 58 C154 28 190 32 204 56 C178 72 152 72 132 58 Z" fill="url(#apLeaf)" stroke="#11540a" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M138 56 Q165 51 190 54" stroke="#d4ff9c" stroke-width="2.5" stroke-linecap="round" opacity="0.7"/>
+    <path d="M128 74 C112 58 76 58 54 88 C32 118 38 176 74 208 C92 224 114 224 128 214 C142 224 164 224 182 208 C218 176 224 118 202 88 C180 58 144 58 128 74 Z"
+          fill="url(#apBody)" stroke="#5c000b" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M108 79 Q128 92 148 79" stroke="#7a0010" stroke-width="5" stroke-linecap="round" opacity="0.65"/>
+    <path d="M74 96 C62 112 59 138 66 164 C69 170 79 169 78 161 C74 139 76 119 86 104 C91 97 80 88 74 96 Z" fill="#ffffff" opacity="0.78"/>
+    <ellipse cx="95" cy="88" rx="11" ry="6" transform="rotate(-28 95 88)" fill="#ffffff" opacity="0.88"/>
+    <circle cx="176" cy="116" r="5" fill="#ffc4bf" opacity="0.65"/>
+    <circle cx="182" cy="134" r="3.5" fill="#ffc4bf" opacity="0.5"/>
+    <path d="M168 186 C188 168 201 144 202 120" stroke="#ff7a70" stroke-width="5" stroke-linecap="round" opacity="0.45"/>
+  </g>
+</svg>

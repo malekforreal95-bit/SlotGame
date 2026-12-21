@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="bcOuter" cx="35%" cy="28%" r="78%">
+      <stop offset="0%" stop-color="#9ee8ff"/>
+      <stop offset="28%" stop-color="#1ca0ff"/>
+      <stop offset="72%" stop-color="#0060db"/>
+      <stop offset="100%" stop-color="#00308a"/>
+    </radialGradient>
+    <radialGradient id="bcInner" cx="40%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#69d2ff"/>
+      <stop offset="46%" stop-color="#0c84f5"/>
+      <stop offset="100%" stop-color="#0044ad"/>
+    </radialGradient>
+    <linearGradient id="bcSpec" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#b8ebff" stop-opacity="0.08"/>
+    </linearGradient>
+    <filter id="bcShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#002366" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <g transform="rotate(-16 128 128)" filter="url(#bcShadow)">
+    <rect x="26" y="70" width="204" height="116" rx="52"
+          fill="url(#bcOuter)" stroke="#002670" stroke-width="6"/>
+    <rect x="48" y="88" width="160" height="80" rx="34"
+          fill="url(#bcInner)" stroke="#9be4ff" stroke-width="4"/>
+    <path d="M58 96 Q116 80 182 94 Q158 109 108 112 Q74 114 58 106 Z" fill="url(#bcSpec)"/>
+    <ellipse cx="182" cy="103" rx="10" ry="6" fill="#ffffff" opacity="0.72"/>
+    <path d="M68 158 Q128 168 188 156" stroke="#7dd8ff" stroke-width="5" stroke-linecap="round" opacity="0.5"/>
+    <circle cx="64" cy="134" r="5" fill="#ffffff" opacity="0.5"/>
+  </g>
+</svg>

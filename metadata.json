@@ -1,0 +1,6 @@
+{
+  "name": "Velora Slots X1000",
+  "description": "Premium 5x3 virtual-credit slot game with 25 paylines, 4+ scatter bonus trigger, 15 free spins, and unbiased X3–X1000 multipliers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

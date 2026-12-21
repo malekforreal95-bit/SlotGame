@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bnBody" x1="20%" y1="10%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#fff8a8"/>
+      <stop offset="32%" stop-color="#ffe024"/>
+      <stop offset="72%" stop-color="#f2aa00"/>
+      <stop offset="100%" stop-color="#b56c00"/>
+    </linearGradient>
+    <linearGradient id="bnBack" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#ffef82"/>
+      <stop offset="50%" stop-color="#ffc20e"/>
+      <stop offset="100%" stop-color="#9e5c00"/>
+    </linearGradient>
+    <filter id="bnShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#5e3600" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <g filter="url(#bnShadow)">
+    <!-- Back banana -->
+    <path d="M174 42 C188 46 196 62 190 88 C178 140 132 184 72 196 C54 200 42 190 48 176 C56 164 84 158 106 144 C138 122 158 84 162 52 C164 42 168 40 174 42 Z"
+          fill="url(#bnBack)" stroke="#704100" stroke-width="5" stroke-linejoin="round"/>
+    <!-- Front banana -->
+    <path d="M196 58 C210 64 216 84 208 112 C192 166 138 208 72 214 C50 216 36 202 44 186 C54 172 86 168 114 154 C150 134 176 98 182 68 C184 56 190 55 196 58 Z"
+          fill="url(#bnBody)" stroke="#693b00" stroke-width="5.5" stroke-linejoin="round"/>
+    <!-- Ridges & glossy highlights -->
+    <path d="M188 76 C178 116 146 156 96 178 C78 186 60 190 52 192"
+          stroke="#fffbd1" stroke-width="8" stroke-linecap="round" opacity="0.72"/>
+    <path d="M198 92 C186 136 146 178 86 198"
+          stroke="#d18400" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+    <!-- Tips -->
+    <path d="M184 56 L194 40 L204 46 L198 62 Z" fill="#5c3614" stroke="#361e09" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M164 40 L170 26 L180 30 L176 44 Z" fill="#5c3614" stroke="#361e09" stroke-width="3" stroke-linejoin="round"/>
+    <ellipse cx="47" cy="196" rx="7" ry="5" transform="rotate(-24 47 196)" fill="#4d2c0e"/>
+  </g>
+</svg>

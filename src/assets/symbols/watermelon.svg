@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="melonGlow" cx="50%" cy="56%" r="50%">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rindOuter" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="48%" stop-color="#16a34a"/>
+      <stop offset="100%" stop-color="#052e16"/>
+    </linearGradient>
+    <linearGradient id="rindPith" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fefce8"/>
+      <stop offset="100%" stop-color="#d9f99d"/>
+    </linearGradient>
+    <radialGradient id="melonFlesh" cx="44%" cy="34%" r="68%">
+      <stop offset="0%" stop-color="#ff6b81"/>
+      <stop offset="32%" stop-color="#f43f5e"/>
+      <stop offset="72%" stop-color="#be123c"/>
+      <stop offset="100%" stop-color="#881337"/>
+    </radialGradient>
+    <linearGradient id="melonGloss" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="melonShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#05000a" flood-opacity="0.72"/>
+    </filter>
+  </defs>
+  <circle cx="128" cy="138" r="106" fill="url(#melonGlow)"/>
+  <g filter="url(#melonShadow)" transform="rotate(-14 128 134)">
+    <!-- Outer thick emerald rind -->
+    <path d="M26 112 C26 186 72 222 128 222 C184 222 230 186 230 112 L212 96 L44 96 Z" fill="url(#rindOuter)" stroke="#052e16" stroke-width="3"/>
+    <!-- Cream inner pith -->
+    <path d="M38 106 C38 172 78 202 128 202 C178 202 218 172 218 106 L204 94 L52 94 Z" fill="url(#rindPith)"/>
+    <!-- Cut top rim bevel -->
+    <path d="M26 106 L230 106 L210 86 L46 86 Z" fill="#fecdd3" opacity="0.9"/>
+    <!-- Juicy ruby flesh -->
+    <path d="M46 104 C46 164 82 191 128 191 C174 191 210 164 210 104 Z" fill="url(#melonFlesh)" stroke="#9f1239" stroke-width="2"/>
+    <!-- Specular juicy sheen -->
+    <path d="M58 112 L144 112 C122 146 92 162 66 156 C56 142 54 126 58 112 Z" fill="url(#melonGloss)"/>
+    <!-- Dark glossy seeds -->
+    <g fill="#2b0f05" stroke="#5c2107" stroke-width="1">
+      <ellipse cx="90" cy="128" rx="4.5" ry="7.5" transform="rotate(-24 90 128)"/>
+      <ellipse cx="114" cy="142" rx="4.5" ry="7.5" transform="rotate(-10 114 142)"/>
+      <ellipse cx="139" cy="140" rx="4.5" ry="7.5" transform="rotate(10 139 140)"/>
+      <ellipse cx="164" cy="128" rx="4.5" ry="7.5" transform="rotate(24 164 128)"/>
+      <ellipse cx="127" cy="166" rx="4.5" ry="7.5"/>
+      <ellipse cx="100" cy="158" rx="4" ry="7" transform="rotate(-18 100 158)"/>
+      <ellipse cx="154" cy="158" rx="4" ry="7" transform="rotate(18 154 158)"/>
+    </g>
+    <!-- Seed micro highlights -->
+    <g fill="#fff1f2" opacity="0.6">
+      <circle cx="88" cy="125" r="1.4"/>
+      <circle cx="112" cy="139" r="1.4"/>
+      <circle cx="137" cy="137" r="1.4"/>
+      <circle cx="162" cy="125" r="1.4"/>
+      <circle cx="125" cy="163" r="1.4"/>
+    </g>
+    <!-- Watery top highlight -->
+    <path d="M52 108 Q128 118 204 108" stroke="#fff1f2" stroke-width="3" stroke-linecap="round" opacity="0.68"/>
+  </g>
+</svg>

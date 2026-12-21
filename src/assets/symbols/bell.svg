@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="bellGlow" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#ffd54f" stop-opacity="0.38"/>
+      <stop offset="65%" stop-color="#f59e0b" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bellBody" x1="16%" y1="12%" x2="88%" y2="85%">
+      <stop offset="0%" stop-color="#fff3b0"/>
+      <stop offset="18%" stop-color="#fcd34d"/>
+      <stop offset="42%" stop-color="#d97706"/>
+      <stop offset="62%" stop-color="#f59e0b"/>
+      <stop offset="82%" stop-color="#92400e"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <linearGradient id="bellRim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#78350f"/>
+      <stop offset="22%" stop-color="#fef08a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="78%" stop-color="#fffbeb"/>
+      <stop offset="100%" stop-color="#78350f"/>
+    </linearGradient>
+    <linearGradient id="bellInside" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2b0f05"/>
+      <stop offset="60%" stop-color="#5c2107"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+    <radialGradient id="clapperGrad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#fffbeb"/>
+      <stop offset="35%" stop-color="#f59e0b"/>
+      <stop offset="80%" stop-color="#78350f"/>
+      <stop offset="100%" stop-color="#451a03"/>
+    </radialGradient>
+    <linearGradient id="specular" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#fef08a" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#fef08a" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="bellShadow" x="-15%" y="-10%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#05000a" flood-opacity="0.72"/>
+    </filter>
+  </defs>
+  <circle cx="128" cy="128" r="110" fill="url(#bellGlow)"/>
+  <g filter="url(#bellShadow)">
+    <!-- Top handle loop -->
+    <circle cx="128" cy="52" r="19" stroke="url(#bellRim)" stroke-width="11" fill="none"/>
+    <ellipse cx="122" cy="42" rx="7" ry="3" fill="#fffbeb" opacity="0.85"/>
+    <!-- Decorative crown collar -->
+    <path d="M100 69 C100 58 156 58 156 69 L152 79 C140 74 116 74 104 79 Z" fill="url(#bellRim)" stroke="#78350f" stroke-width="2"/>
+    <!-- Bell dome -->
+    <path d="M128 70 C85 70 70 105 64 142 C58 168 46 184 36 192 C32 195 34 202 42 203 L214 203 C222 202 224 195 220 192 C210 184 198 168 192 142 C186 105 171 70 128 70 Z" fill="url(#bellBody)" stroke="#78350f" stroke-width="3"/>
+    <!-- Embossed waist band -->
+    <path d="M62 152 Q128 166 194 152 L197 161 Q128 175 59 161 Z" fill="url(#bellRim)" opacity="0.92"/>
+    <path d="M46 186 Q128 202 210 186 L216 194 Q128 212 40 194 Z" fill="url(#bellRim)"/>
+    <!-- Underside cavity -->
+    <ellipse cx="128" cy="202" rx="88" ry="18" fill="url(#bellInside)" stroke="#d97706" stroke-width="3"/>
+    <!-- Clapper -->
+    <circle cx="128" cy="211" r="22" fill="url(#clapperGrad)" stroke="#451a03" stroke-width="2.5"/>
+    <ellipse cx="121" cy="203" rx="8" ry="5" fill="#ffffff" opacity="0.65" transform="rotate(-20 121 203)"/>
+    <!-- Specular curved highlight -->
+    <path d="M107 82 C90 95 83 122 77 152 C75 162 84 166 89 154 C96 128 102 103 116 88 C122 81 114 77 107 82 Z" fill="url(#specular)"/>
+    <ellipse cx="163" cy="108" rx="6" ry="24" fill="#fef08a" opacity="0.32" transform="rotate(-14 163 108)"/>
+    <!-- Rim flare glint -->
+    <path d="M84 191 L87 199 L95 202 L87 205 L84 213 L81 205 L73 202 L81 199 Z" fill="#ffffff" opacity="0.9"/>
+    <path d="M174 86 L176 92 L182 94 L176 96 L174 102 L172 96 L166 94 L172 92 Z" fill="#fffbeb" opacity="0.85"/>
+  </g>
+</svg>

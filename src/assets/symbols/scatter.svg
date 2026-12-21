@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="scatAura" cx="50%" cy="46%" r="50%">
+      <stop offset="0%" stop-color="#fb923c" stop-opacity="0.65"/>
+      <stop offset="48%" stop-color="#d946ef" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#701a75" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="scatGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fffbeb"/>
+      <stop offset="28%" stop-color="#fbbf24"/>
+      <stop offset="62%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#7c2d12"/>
+    </linearGradient>
+    <radialGradient id="scatCrystal" cx="40%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="26%" stop-color="#fde047"/>
+      <stop offset="56%" stop-color="#f97316"/>
+      <stop offset="86%" stop-color="#c026d3"/>
+      <stop offset="100%" stop-color="#4a044e"/>
+    </radialGradient>
+    <linearGradient id="bannerBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#581c87"/>
+      <stop offset="55%" stop-color="#2e1065"/>
+      <stop offset="100%" stop-color="#170428"/>
+    </linearGradient>
+    <filter id="scatShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#05000a" flood-opacity="0.82"/>
+    </filter>
+  </defs>
+  <circle cx="128" cy="118" r="112" fill="url(#scatAura)"/>
+  <g filter="url(#scatShadow)">
+    <!-- 8-point celestial star burst -->
+    <path d="M128 16 L146 78 L206 42 L170 98 L234 118 L170 138 L204 196 L146 158 L128 214 L110 158 L52 196 L86 138 L22 118 L86 98 L50 42 L110 78 Z" fill="url(#scatGold)" stroke="#7c2d12" stroke-width="2.5"/>
+    <!-- Outer glowing ring -->
+    <circle cx="128" cy="118" r="64" fill="none" stroke="url(#scatGold)" stroke-width="10"/>
+    <circle cx="128" cy="118" r="56" fill="url(#scatCrystal)" stroke="#fffbeb" stroke-width="2"/>
+    <!-- Faceted star core -->
+    <path d="M128 68 L142 104 L178 118 L142 132 L128 168 L114 132 L78 118 L114 104 Z" fill="#ffffff" opacity="0.92"/>
+    <path d="M128 84 L137 109 L162 118 L137 127 L128 152 L119 127 L94 118 L119 109 Z" fill="#fef08a"/>
+    <!-- Ornate lower ribbon -->
+    <path d="M22 174 Q128 156 234 174 L224 218 Q128 202 32 218 Z" fill="url(#bannerBg)" stroke="url(#scatGold)" stroke-width="5"/>
+    <text x="128" y="201" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="900" font-size="31" letter-spacing="3" fill="#451a03" dy="2">SCATTER</text>
+    <text x="128" y="201" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="900" font-size="31" letter-spacing="3" fill="url(#scatGold)">SCATTER</text>
+    <!-- Glints -->
+    <path d="M128 52 L131 61 L140 64 L131 67 L128 76 L125 67 L116 64 L125 61 Z" fill="#ffffff"/>
+  </g>
+</svg>

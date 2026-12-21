@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="wmBody" cx="38%" cy="32%" r="74%">
+      <stop offset="0%" stop-color="#8aff6b"/>
+      <stop offset="32%" stop-color="#22bd29"/>
+      <stop offset="72%" stop-color="#097d19"/>
+      <stop offset="100%" stop-color="#03400c"/>
+    </radialGradient>
+    <clipPath id="wmClip">
+      <ellipse cx="128" cy="128" rx="92" ry="74" transform="rotate(-24 128 128)"/>
+    </clipPath>
+    <filter id="wmShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#023009" flood-opacity="0.48"/>
+    </filter>
+  </defs>
+  <g filter="url(#wmShadow)">
+    <ellipse cx="128" cy="128" rx="92" ry="74" transform="rotate(-24 128 128)"
+             fill="url(#wmBody)" stroke="#043d0c" stroke-width="6"/>
+    <g clip-path="url(#wmClip)" opacity="0.62" transform="rotate(-24 128 128)">
+      <path d="M28 84 Q128 62 228 84" stroke="#03400d" stroke-width="14" stroke-linecap="round"/>
+      <path d="M20 112 Q128 96 236 112" stroke="#044a10" stroke-width="16" stroke-linecap="round"/>
+      <path d="M20 144 Q128 134 236 144" stroke="#033b0c" stroke-width="16" stroke-linecap="round"/>
+      <path d="M28 172 Q128 168 228 172" stroke="#022e09" stroke-width="14" stroke-linecap="round"/>
+      <path d="M36 96 Q128 80 220 96" stroke="#a6ff78" stroke-width="4" opacity="0.45"/>
+      <path d="M30 128 Q128 118 226 128" stroke="#a6ff78" stroke-width="4" opacity="0.4"/>
+    </g>
+    <ellipse cx="128" cy="128" rx="92" ry="74" transform="rotate(-24 128 128)"
+             fill="none" stroke="#043d0c" stroke-width="6"/>
+    <!-- Glossy highlights -->
+    <g transform="rotate(-24 128 128)">
+      <path d="M68 88 Q112 68 166 80 Q138 96 92 104 Q72 106 68 88 Z" fill="#ffffff" opacity="0.58"/>
+      <ellipse cx="88" cy="90" rx="14" ry="7" fill="#ffffff" opacity="0.72"/>
+      <circle cx="170" cy="92" r="5" fill="#e2ffd4" opacity="0.7"/>
+      <circle cx="182" cy="108" r="3.5" fill="#e2ffd4" opacity="0.55"/>
+    </g>
+    <!-- Little stem nub -->
+    <path d="M198 86 Q216 74 222 86" stroke="#47280b" stroke-width="7" stroke-linecap="round"/>
+  </g>
+</svg>

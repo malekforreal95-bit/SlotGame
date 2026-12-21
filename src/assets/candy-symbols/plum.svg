@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="plBody" cx="34%" cy="30%" r="74%">
+      <stop offset="0%" stop-color="#ff99f0"/>
+      <stop offset="28%" stop-color="#d41c9b"/>
+      <stop offset="72%" stop-color="#87066f"/>
+      <stop offset="100%" stop-color="#420040"/>
+    </radialGradient>
+    <linearGradient id="plLeaf" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b8ff6b"/>
+      <stop offset="55%" stop-color="#31b524"/>
+      <stop offset="100%" stop-color="#116109"/>
+    </linearGradient>
+    <linearGradient id="plCrease" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#4f0047" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#4f0047" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#ff9ef0" stop-opacity="0.25"/>
+    </linearGradient>
+    <filter id="plShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#330030" flood-opacity="0.48"/>
+    </filter>
+  </defs>
+  <g filter="url(#plShadow)">
+    <path d="M126 66 C122 44 128 28 138 22 C142 20 147 26 142 32 C136 40 134 52 135 66 Z" fill="#6b3b18" stroke="#361c09" stroke-width="3"/>
+    <path d="M132 54 C106 24 72 28 58 54 C84 70 112 68 132 54 Z" fill="url(#plLeaf)" stroke="#114d0a" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M125 52 Q98 48 73 53" stroke="#d4ff9c" stroke-width="2.5" stroke-linecap="round" opacity="0.7"/>
+    <ellipse cx="128" cy="142" rx="82" ry="78" fill="url(#plBody)" stroke="#3d003a" stroke-width="6"/>
+    <path d="M130 68 C110 110 112 166 130 216" stroke="url(#plCrease)" stroke-width="14" stroke-linecap="round"/>
+    <path d="M74 96 C62 115 62 146 74 170 C77 176 86 172 84 164 C77 143 77 119 86 104 C91 96 79 88 74 96 Z" fill="#ffffff" opacity="0.72"/>
+    <ellipse cx="96" cy="90" rx="14" ry="7" transform="rotate(-32 96 90)" fill="#ffffff" opacity="0.86"/>
+    <circle cx="174" cy="112" r="5" fill="#ffd1f9" opacity="0.72"/>
+    <circle cx="182" cy="128" r="3.5" fill="#ffd1f9" opacity="0.6"/>
+    <circle cx="164" cy="168" r="4" fill="#ffb8f4" opacity="0.55"/>
+    <path d="M158 200 C186 184 202 158 202 132" stroke="#ff82e8" stroke-width="5" stroke-linecap="round" opacity="0.4"/>
+  </g>
+</svg>
