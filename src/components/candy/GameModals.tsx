@@ -8,6 +8,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   AutoplayConfig,
   BetConfig,
@@ -15,6 +16,7 @@ import {
   GameStats,
   RoundHistoryEntry,
   SettingsConfig,
+  WinHighlightEntry,
 } from '../../candy/types';
 import {
   BET_LEVEL_MAX,
@@ -40,21 +42,21 @@ const ModalShell: React.FC<{
   maxWidth?: string;
 }> = ({ title, onClose, children, maxWidth = 'max-w-[380px]' }) => (
   <div
-    className="fixed inset-0 z-40 flex items-center justify-center bg-black/68 px-4 py-4 backdrop-blur-[3px]"
+    className="fixed inset-0 z-40 flex items-center justify-center bg-[#6e2850]/38 px-4 py-4 backdrop-blur-[4px]"
     onClick={onClose}
   >
     <div
-      className={`candy-modal-panel relative w-full ${maxWidth} max-h-[86dvh] flex flex-col rounded-2xl text-white overflow-hidden animate-win-pop-in`}
+      className={`candy-modal-panel relative w-full ${maxWidth} max-h-[86dvh] flex flex-col rounded-3xl text-[#471638] overflow-hidden animate-win-pop-in`}
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between border-b border-white/12 px-5 py-3.5 bg-white/[0.04]">
-        <h2 className="candy-font text-[19px] font-bold tracking-wide text-[#ffe066]">
+      <div className="flex items-center justify-between border-b border-[#f5c4db] px-5 py-3.5 bg-gradient-to-r from-[#ffeff6] via-[#fff8eb] to-[#ffeff6]">
+        <h2 className="candy-font text-[19px] font-bold tracking-wide text-[#c2186e]">
           {title}
         </h2>
         <button
           type="button"
           onClick={onClose}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition cursor-pointer"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-white border border-[#f5b3d2] text-[#b01c68] hover:bg-[#ffe3f1] transition cursor-pointer shadow-sm"
           aria-label="Close modal"
         >
           <X className="h-4.5 w-4.5" />
@@ -74,15 +76,15 @@ const ToggleRow: React.FC<{
   <button
     type="button"
     onClick={() => onChange(!checked)}
-    className="flex w-full items-center justify-between py-2.5 text-left cursor-pointer border-b border-white/8 last:border-b-0"
+    className="flex w-full items-center justify-between py-2.5 text-left cursor-pointer border-b border-[#f7d4e5] last:border-b-0"
   >
     <div className="pr-3">
-      <div className="text-[13px] font-extrabold tracking-wide text-white">{label}</div>
-      {description && <div className="text-[11px] font-semibold text-white/60">{description}</div>}
+      <div className="text-[13px] font-extrabold tracking-wide text-[#571840]">{label}</div>
+      {description && <div className="text-[11px] font-semibold text-[#8a4d70]">{description}</div>}
     </div>
     <span
-      className={`relative flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-        checked ? 'bg-[#56d618]' : 'bg-white/22'
+      className={`relative flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors shadow-inner ${
+        checked ? 'bg-gradient-to-r from-[#67e838] to-[#24b526]' : 'bg-[#e8ccd9]'
       }`}
     >
       <span
@@ -110,18 +112,18 @@ export const BuyFeatureModal: React.FC<{
           src={SYMBOL_REGISTRY[CandySymbol.SCATTER].asset}
           alt="Swirl Lollipop Scatter"
           referrerPolicy="no-referrer"
-          className="h-24 w-24 object-contain drop-shadow-[0_6px_14px_rgba(255,80,170,0.65)] animate-candy-float"
+          className="h-24 w-24 object-contain drop-shadow-[0_8px_14px_rgba(218,52,134,0.42)] animate-candy-float"
         />
-        <p className="text-[15px] font-extrabold leading-snug text-white">
+        <p className="text-[15px] font-extrabold leading-snug text-[#4d163b]">
           Are you sure you want to purchase{' '}
-          <span className="text-[#ffe066]">10 FREE SPINS</span> at the cost of{' '}
-          <span className="font-mono text-[#7dff6b]">{formatCredits(cost)}</span> credits?
+          <span className="text-[#d41e76]">10 FREE SPINS</span> at the cost of{' '}
+          <span className="font-mono text-[#1b9126]">{formatCredits(cost)}</span>?
         </p>
-        <p className="text-[11px] font-semibold text-white/65">
-          Cost is 100× your base bet ({formatCredits(getBaseBet(betConfig))}). Virtual demo credits only.
+        <p className="text-[11px] font-semibold text-[#874c6e]">
+          Cost is 100× your base bet ({formatCredits(getBaseBet(betConfig))}). Virtual demo balance only.
         </p>
         {!canAfford && (
-          <div className="w-full rounded-xl bg-rose-500/20 border border-rose-400/50 px-3 py-2 text-[12px] font-bold text-rose-200">
+          <div className="w-full rounded-xl bg-[#ffe6eb] border border-[#f59cb0] px-3 py-2 text-[12px] font-bold text-[#b81c40]">
             Insufficient credits. Lower your bet or refill demo credits in Settings.
           </div>
         )}
@@ -129,7 +131,7 @@ export const BuyFeatureModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#ff5e6c] to-[#cc1c32] py-3 text-[14px] font-black tracking-wide text-white shadow-[0_4px_0_#7a0a18] active:translate-y-0.5 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-b from-[#ff7a88] to-[#e62545] py-3 text-[14px] font-black tracking-wide text-white border-2 border-[#fffaf2] shadow-[0_4px_0_#a3122a] active:translate-y-0.5 cursor-pointer"
           >
             <X className="h-5 w-5" strokeWidth={3} />
             NO
@@ -138,7 +140,7 @@ export const BuyFeatureModal: React.FC<{
             type="button"
             disabled={!canAfford}
             onClick={onConfirm}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#7be828] to-[#349c06] py-3 text-[14px] font-black tracking-wide text-white shadow-[0_4px_0_#1c5c02] active:translate-y-0.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            className="flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-b from-[#8cf554] to-[#24ad1e] py-3 text-[14px] font-black tracking-wide text-white border-2 border-[#fffaf2] shadow-[0_4px_0_#136e10] active:translate-y-0.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
           >
             <Check className="h-5 w-5" strokeWidth={3} />
             YES
@@ -208,12 +210,12 @@ export const AutoplayModal: React.FC<{
           onChange={setStopOnBigWin}
         />
 
-        <div className="mt-4 pt-3 border-t border-white/12">
+        <div className="mt-4 pt-3 border-t border-[#f5c4db]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[12px] font-extrabold tracking-wider text-white/80">
+            <span className="text-[12px] font-extrabold tracking-wider text-[#6f2c5b]">
               NUMBER OF AUTOSPINS
             </span>
-            <span className="candy-font text-[20px] font-bold text-[#ffe066] font-mono">
+            <span className="candy-font text-[20px] font-bold text-[#d41e76] font-mono">
               {count}
             </span>
           </div>
@@ -226,7 +228,7 @@ export const AutoplayModal: React.FC<{
             onChange={(e) => setStepIdx(Number(e.target.value))}
             className="candy-slider w-full"
           />
-          <div className="flex justify-between text-[10px] font-bold text-white/45 mt-1.5 font-mono">
+          <div className="flex justify-between text-[10px] font-bold text-[#9c6082] mt-1.5 font-mono">
             {AUTOSPIN_STEPS.map((n) => (
               <span key={n}>{n}</span>
             ))}
@@ -241,7 +243,7 @@ export const AutoplayModal: React.FC<{
               count,
             )
           }
-          className="mt-5 w-full rounded-xl bg-gradient-to-b from-[#7be828] to-[#349c06] py-3.5 text-[15px] font-black tracking-wide text-white shadow-[0_4px_0_#1c5c02] active:translate-y-0.5 cursor-pointer"
+          className="mt-5 w-full rounded-2xl bg-gradient-to-b from-[#8cf554] to-[#24ad1e] py-3.5 text-[15px] font-black tracking-wide text-white border-2 border-[#fffaf2] shadow-[0_4px_0_#136e10] active:translate-y-0.5 cursor-pointer"
         >
           START AUTOPLAY ({count})
         </button>
@@ -273,13 +275,13 @@ export const BetModal: React.FC<{
   return (
     <ModalShell title="BET SETTINGS" onClose={onClose} maxWidth="max-w-[340px]">
       <div className="flex flex-col items-center gap-4">
-        <div className="rounded-full bg-white/10 px-4 py-1 text-[12px] font-extrabold tracking-wider text-[#ffe066]">
+        <div className="rounded-full bg-[#ffe8f3] border border-[#f5b4d3] px-4 py-1 text-[12px] font-extrabold tracking-wider text-[#c2186e]">
           BET MULTIPLIER {betConfig.doubleChance ? '25× (DOUBLE CHANCE)' : '20×'}
         </div>
 
         {/* Bet Level 1-10 */}
         <div className="w-full">
-          <div className="text-center text-[12px] font-extrabold tracking-wider text-white/75 mb-1.5">
+          <div className="text-center text-[12px] font-extrabold tracking-wider text-[#7d3b63] mb-1.5">
             BET LEVEL
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -287,18 +289,18 @@ export const BetModal: React.FC<{
               type="button"
               disabled={locked || betConfig.betLevel <= BET_LEVEL_MIN}
               onClick={() => adjustLevel(-1)}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-35 cursor-pointer"
+              className="luxury-round-btn flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-35 cursor-pointer"
             >
               <Minus className="h-5 w-5" strokeWidth={3} />
             </button>
-            <div className="flex-1 rounded-xl bg-black/35 border border-white/15 py-2 text-center font-mono text-[20px] font-extrabold text-white">
+            <div className="flex-1 rounded-2xl bg-white border-2 border-[#f5c4db] py-2 text-center font-mono text-[20px] font-extrabold text-[#471638] shadow-inner">
               {betConfig.betLevel}
             </div>
             <button
               type="button"
               disabled={locked || betConfig.betLevel >= BET_LEVEL_MAX}
               onClick={() => adjustLevel(1)}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-35 cursor-pointer"
+              className="luxury-round-btn flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-35 cursor-pointer"
             >
               <Plus className="h-5 w-5" strokeWidth={3} />
             </button>
@@ -307,7 +309,7 @@ export const BetModal: React.FC<{
 
         {/* Coin Value */}
         <div className="w-full">
-          <div className="text-center text-[12px] font-extrabold tracking-wider text-white/75 mb-1.5">
+          <div className="text-center text-[12px] font-extrabold tracking-wider text-[#7d3b63] mb-1.5">
             COIN VALUE
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -315,18 +317,18 @@ export const BetModal: React.FC<{
               type="button"
               disabled={locked || coinIdx <= 0}
               onClick={() => adjustCoin(-1)}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-35 cursor-pointer"
+              className="luxury-round-btn flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-35 cursor-pointer"
             >
               <Minus className="h-5 w-5" strokeWidth={3} />
             </button>
-            <div className="flex-1 rounded-xl bg-black/35 border border-white/15 py-2 text-center font-mono text-[20px] font-extrabold text-white">
+            <div className="flex-1 rounded-2xl bg-white border-2 border-[#f5c4db] py-2 text-center font-mono text-[20px] font-extrabold text-[#471638] shadow-inner">
               {formatCredits(betConfig.coinValue)}
             </div>
             <button
               type="button"
               disabled={locked || coinIdx >= COIN_VALUE_STEPS.length - 1}
               onClick={() => adjustCoin(1)}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-35 cursor-pointer"
+              className="luxury-round-btn flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-35 cursor-pointer"
             >
               <Plus className="h-5 w-5" strokeWidth={3} />
             </button>
@@ -334,9 +336,9 @@ export const BetModal: React.FC<{
         </div>
 
         {/* Total Bet */}
-        <div className="w-full rounded-xl bg-black/45 border border-[#ffe066]/35 py-2.5 text-center">
-          <div className="text-[11px] font-extrabold tracking-wider text-[#ffe066]">TOTAL BET</div>
-          <div className="font-mono text-[24px] font-extrabold text-white">
+        <div className="w-full rounded-2xl bg-[#fff3d6] border-2 border-[#f7cb6a] py-2.5 text-center">
+          <div className="text-[11px] font-extrabold tracking-wider text-[#bd6200]">TOTAL BET</div>
+          <div className="font-mono text-[24px] font-extrabold text-[#471638]">
             {formatCredits(totalBet)}
           </div>
         </div>
@@ -348,7 +350,7 @@ export const BetModal: React.FC<{
             onMaxBet();
             onClose();
           }}
-          className="w-full rounded-xl bg-gradient-to-b from-[#7be828] to-[#349c06] py-3 text-[14px] font-black tracking-wide text-white shadow-[0_4px_0_#1c5c02] active:translate-y-0.5 disabled:opacity-45 cursor-pointer"
+          className="w-full rounded-2xl bg-gradient-to-b from-[#8cf554] to-[#24ad1e] py-3 text-[14px] font-black tracking-wide text-white border-2 border-[#fffaf2] shadow-[0_4px_0_#136e10] active:translate-y-0.5 disabled:opacity-45 cursor-pointer"
         >
           BET MAX
         </button>
@@ -377,17 +379,17 @@ export const SettingsModal: React.FC<{
       />
       <ToggleRow
         label="BACKGROUND MUSIC"
-        description="Separate loop slot: assets/audio/background-music.mp3"
+        description="Original Sweet Bonanza 1000 OST soundtrack loop"
         checked={settings.musicEnabled}
         onChange={(v) => onUpdate({ musicEnabled: v })}
       />
-      <div className="flex items-center gap-3 py-2 border-b border-white/8">
+      <div className="flex items-center gap-3 py-2 border-b border-[#f7d4e5]">
         {settings.soundEnabled && settings.masterVolume > 0 ? (
-          <Volume2 className="h-4 w-4 text-[#ffe066] shrink-0" />
+          <Volume2 className="h-4 w-4 text-[#d41e76] shrink-0" />
         ) : (
-          <VolumeX className="h-4 w-4 text-white/40 shrink-0" />
+          <VolumeX className="h-4 w-4 text-[#a87e96] shrink-0" />
         )}
-        <span className="text-[11px] font-bold text-white/80 w-14 shrink-0">MASTER</span>
+        <span className="text-[11px] font-bold text-[#6e2850] w-14 shrink-0">MASTER</span>
         <input
           type="range"
           min={0}
@@ -398,13 +400,13 @@ export const SettingsModal: React.FC<{
           className="candy-slider flex-1"
           aria-label="Master Volume"
         />
-        <span className="w-8 text-right font-mono text-[10px] font-bold text-[#ffe066]">
+        <span className="w-8 text-right font-mono text-[10px] font-bold text-[#c2186e]">
           {Math.round(settings.masterVolume * 100)}%
         </span>
       </div>
-      <div className="flex items-center gap-3 py-2 border-b border-white/8">
+      <div className="flex items-center gap-3 py-2 border-b border-[#f7d4e5]">
         <span className="w-4 shrink-0" />
-        <span className="text-[11px] font-bold text-white/70 w-14 shrink-0">SFX</span>
+        <span className="text-[11px] font-bold text-[#7d3b63] w-14 shrink-0">SFX</span>
         <input
           type="range"
           min={0}
@@ -415,13 +417,13 @@ export const SettingsModal: React.FC<{
           className="candy-slider flex-1"
           aria-label="Sound Effects Volume"
         />
-        <span className="w-8 text-right font-mono text-[10px] font-bold text-white/80">
+        <span className="w-8 text-right font-mono text-[10px] font-bold text-[#6e2850]">
           {Math.round(settings.sfxVolume * 100)}%
         </span>
       </div>
-      <div className="flex items-center gap-3 py-2 border-b border-white/8">
+      <div className="flex items-center gap-3 py-2 border-b border-[#f7d4e5]">
         <span className="w-4 shrink-0" />
-        <span className="text-[11px] font-bold text-white/70 w-14 shrink-0">MUSIC</span>
+        <span className="text-[11px] font-bold text-[#7d3b63] w-14 shrink-0">MUSIC</span>
         <input
           type="range"
           min={0}
@@ -432,7 +434,7 @@ export const SettingsModal: React.FC<{
           className="candy-slider flex-1"
           aria-label="Background Music Volume"
         />
-        <span className="w-8 text-right font-mono text-[10px] font-bold text-white/80">
+        <span className="w-8 text-right font-mono text-[10px] font-bold text-[#6e2850]">
           {Math.round(settings.musicVolume * 100)}%
         </span>
       </div>
@@ -462,44 +464,46 @@ export const SettingsModal: React.FC<{
       />
       <ToggleRow
         label="SHOW INTRO SPLASH"
-        description="Display twilight welcome screen on startup"
+        description="Display candy welcome screen on startup"
         checked={!settings.hideSplash}
         onChange={(v) => onUpdate({ hideSplash: !v })}
       />
 
-      <div className="mt-3 pt-3 border-t border-white/12 flex items-center justify-between">
-        <span className="text-[12px] font-extrabold text-white/75">TOTAL BET</span>
+      <div className="mt-3 pt-3 border-t border-[#f5c4db] flex items-center justify-between">
+        <span className="text-[12px] font-extrabold text-[#6f2c5b]">TOTAL BET</span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             disabled={betLocked}
             onClick={() => onStepBet(-1)}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-35 cursor-pointer"
+            className="luxury-round-btn flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-35 cursor-pointer"
           >
             <Minus className="h-4 w-4" strokeWidth={3} />
           </button>
-          <span className="font-mono text-[15px] font-extrabold min-w-[72px] text-center">
+          <span className="font-mono text-[15px] font-extrabold min-w-[72px] text-center text-[#471638]">
             {formatCredits(totalBet)}
           </span>
           <button
             type="button"
             disabled={betLocked}
             onClick={() => onStepBet(1)}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-35 cursor-pointer"
+            className="luxury-round-btn flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-35 cursor-pointer"
           >
             <Plus className="h-4 w-4" strokeWidth={3} />
           </button>
         </div>
       </div>
 
+      <PWAInstallButton variant="row" />
+
       <button
         type="button"
         disabled={betLocked}
         onClick={onRefillCredits}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-white/12 hover:bg-white/18 border border-white/20 py-2.5 text-[12px] font-extrabold tracking-wide text-[#ffe066] disabled:opacity-40 cursor-pointer"
+        className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#fff0f6] hover:bg-[#ffe0ee] border-2 border-[#f5b4d3] py-2.5 text-[12px] font-extrabold tracking-wide text-[#c2186e] disabled:opacity-40 cursor-pointer transition"
       >
         <RotateCcw className="h-4 w-4" />
-        RESET DEMO CREDITS (100,000.00)
+        RESET DEMO BALANCE ($100,000.00)
       </button>
     </div>
   </ModalShell>
@@ -510,8 +514,9 @@ export const InfoModal: React.FC<{
   betConfig: BetConfig;
   stats: GameStats;
   history: RoundHistoryEntry[];
+  highlights?: WinHighlightEntry[];
   onClose: () => void;
-}> = ({ betConfig, stats, history, onClose }) => {
+}> = ({ betConfig, stats, history, highlights = [], onClose }) => {
   const [tab, setTab] = useState<'PAYTABLE' | 'RULES' | 'HISTORY'>('PAYTABLE');
   const baseBet = getBaseBet(betConfig);
 
@@ -529,14 +534,16 @@ export const InfoModal: React.FC<{
 
   return (
     <ModalShell title="GAME INFO & PAYTABLE" onClose={onClose} maxWidth="max-w-[420px]">
-      <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-black/35 p-1">
+      <div className="mb-3 grid grid-cols-3 gap-1 rounded-2xl bg-[#ffe6f2] p-1 border border-[#f5c4db]">
         {(['PAYTABLE', 'RULES', 'HISTORY'] as const).map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`rounded-lg py-1.5 text-[11px] font-extrabold tracking-wider transition cursor-pointer ${
-              tab === t ? 'bg-[#e82e8e] text-white' : 'text-white/65 hover:text-white'
+            className={`rounded-xl py-1.5 text-[11px] font-extrabold tracking-wider transition cursor-pointer ${
+              tab === t
+                ? 'bg-gradient-to-b from-[#ff70be] to-[#e01b78] text-white shadow-sm'
+                : 'text-[#87426a] hover:text-[#571840]'
             }`}
           >
             {t}
@@ -546,9 +553,9 @@ export const InfoModal: React.FC<{
 
       {tab === 'PAYTABLE' && (
         <div className="flex flex-col gap-3">
-          <div className="text-[11px] font-semibold text-white/75 text-center">
+          <div className="text-[11px] font-semibold text-[#75395d] text-center">
             Symbols pay anywhere on the 6×5 grid based on total visible count. Payouts shown for Base Bet{' '}
-            <span className="font-mono text-[#ffe066]">{formatCredits(baseBet)}</span>:
+            <span className="font-mono font-extrabold text-[#c2186e]">{formatCredits(baseBet)}</span>:
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -557,26 +564,26 @@ export const InfoModal: React.FC<{
               return (
                 <div
                   key={sym}
-                  className="flex flex-col items-center rounded-xl bg-white/[0.06] border border-white/10 p-2 text-center"
+                  className="flex flex-col items-center rounded-2xl bg-white border border-[#f5cadf] p-2 text-center shadow-sm"
                 >
                   <img
                     src={meta.asset}
                     alt={meta.name}
                     referrerPolicy="no-referrer"
-                    className="h-11 w-11 object-contain mb-1"
+                    className="h-11 w-11 object-contain mb-1 drop-shadow-[0_2px_4px_rgba(148,48,96,0.22)]"
                   />
-                  <div className="text-[10px] font-extrabold text-white/85 truncate w-full">
+                  <div className="text-[10px] font-extrabold text-[#571840] truncate w-full">
                     {meta.name}
                   </div>
-                  <div className="mt-1 space-y-0.5 text-[9.5px] font-mono leading-tight text-white/80">
+                  <div className="mt-1 space-y-0.5 text-[9.5px] font-mono leading-tight text-[#6e3a58]">
                     <div>
-                      <span className="text-[#ffe066]">12+</span> {formatCredits(getClusterPayout(sym, 12, baseBet))}
+                      <span className="text-[#c96200] font-bold">12+</span> {formatCredits(getClusterPayout(sym, 12, baseBet))}
                     </div>
                     <div>
-                      <span className="text-[#ffe066]">10–11</span> {formatCredits(getClusterPayout(sym, 10, baseBet))}
+                      <span className="text-[#c96200] font-bold">10–11</span> {formatCredits(getClusterPayout(sym, 10, baseBet))}
                     </div>
                     <div>
-                      <span className="text-[#ffe066]">8–9</span> {formatCredits(getClusterPayout(sym, 8, baseBet))}
+                      <span className="text-[#c96200] font-bold">8–9</span> {formatCredits(getClusterPayout(sym, 8, baseBet))}
                     </div>
                   </div>
                 </div>
@@ -585,19 +592,19 @@ export const InfoModal: React.FC<{
           </div>
 
           {/* Scatter card */}
-          <div className="flex items-center gap-3 rounded-xl bg-[#ff3b93]/18 border border-[#ff7bbf]/40 p-3">
+          <div className="flex items-center gap-3 rounded-2xl bg-[#ffe6f3] border-2 border-[#ff9cd0] p-3">
             <img
               src={BONUS_LOLLIPOP_ASSET}
               alt="Bonus Lollipop Scatter"
               referrerPolicy="no-referrer"
-              className="h-14 w-14 shrink-0 object-contain"
+              className="h-14 w-14 shrink-0 object-contain drop-shadow-[0_4px_8px_rgba(180,36,108,0.32)]"
             />
-            <div className="text-[11px] font-bold leading-snug text-white/90">
-              <div className="text-[#ffe066] font-extrabold">SCATTER — BONUS LOLLIPOP</div>
+            <div className="text-[11px] font-bold leading-snug text-[#571840]">
+              <div className="text-[#c2186e] font-extrabold">SCATTER — BONUS LOLLIPOP</div>
               <div>
-                4+ Scatters trigger <span className="text-[#8eff6b]">10 FREE SPINS</span> (never counted as multiplier):
+                4+ Scatters trigger <span className="text-[#198f28] font-extrabold">10 FREE SPINS</span> (never counted as multiplier):
               </div>
-              <div className="font-mono text-[10.5px] mt-0.5">
+              <div className="font-mono text-[10.5px] mt-0.5 text-[#6f2c5b]">
                 6+: {formatCredits(getScatterPayout(6, baseBet))} · 5: {formatCredits(getScatterPayout(5, baseBet))} · 4:{' '}
                 {formatCredits(getScatterPayout(4, baseBet))}
               </div>
@@ -605,11 +612,11 @@ export const InfoModal: React.FC<{
           </div>
 
           {/* All 11 Official Multiplier Bombs card */}
-          <div className="rounded-xl bg-[#ffd54f]/12 border border-[#ffe066]/35 p-3">
-            <div className="text-[11px] font-extrabold text-[#ffe066] text-center">
+          <div className="rounded-2xl bg-[#fff4d9] border-2 border-[#f7cf72] p-3">
+            <div className="text-[11px] font-extrabold text-[#bd6200] text-center">
               MULTIPLIER BOMBS (FREE SPINS)
             </div>
-            <div className="text-[10px] font-semibold text-white/80 text-center mt-0.5 mb-2">
+            <div className="text-[10px] font-semibold text-[#75431c] text-center mt-0.5 mb-2">
               Sticky during tumbles. All unique bomb values sum additively and multiply winning tumble totals:
             </div>
             <div className="grid grid-cols-4 gap-1.5">
@@ -619,12 +626,12 @@ export const InfoModal: React.FC<{
                 return (
                   <div
                     key={spec.id}
-                    className={`flex flex-col items-center rounded-lg p-1.5 border ${
+                    className={`flex flex-col items-center rounded-xl p-1.5 border ${
                       isLeg
-                        ? 'col-span-2 flex-row justify-center gap-2 bg-gradient-to-r from-[#ffcf33]/28 via-[#ff9d00]/28 to-[#ffcf33]/28 border-[#ffe866] shadow-[0_0_12px_rgba(255,215,64,0.35)]'
+                        ? 'col-span-2 flex-row justify-center gap-2 bg-gradient-to-r from-[#ffe685] via-[#ffd24d] to-[#ffe685] border-[#ff9d00] shadow-sm'
                         : isEpic
-                          ? 'bg-[#b35cff]/18 border-[#d99bff]/45'
-                          : 'bg-black/25 border-white/10'
+                          ? 'bg-[#f4e6ff] border-[#cfa3ff]'
+                          : 'bg-white border-[#f2d49a]'
                     }`}
                   >
                     <img
@@ -636,7 +643,7 @@ export const InfoModal: React.FC<{
                     <div className={isLeg ? 'text-left' : 'text-center'}>
                       <div
                         className={`font-mono font-extrabold leading-tight ${
-                          isLeg ? 'text-[12px] text-[#fff176]' : 'text-[9.5px] text-white'
+                          isLeg ? 'text-[12px] text-[#7a3300]' : 'text-[9.5px] text-[#471638]'
                         }`}
                       >
                         {spec.id} = ×{spec.value}
@@ -644,10 +651,10 @@ export const InfoModal: React.FC<{
                       <div
                         className={`text-[8px] font-extrabold tracking-wider ${
                           isLeg
-                            ? 'text-[#ffe066]'
+                            ? 'text-[#a34700]'
                             : isEpic
-                              ? 'text-[#e3b5ff]'
-                              : 'text-white/55'
+                              ? 'text-[#7b2ec7]'
+                              : 'text-[#8c6442]'
                         }`}
                       >
                         {isLeg ? 'ULTRA RARE' : spec.rarityLabel}
@@ -662,25 +669,25 @@ export const InfoModal: React.FC<{
       )}
 
       {tab === 'RULES' && (
-        <div className="space-y-3 text-[12px] font-semibold leading-relaxed text-white/85">
+        <div className="space-y-3 text-[12px] font-semibold leading-relaxed text-[#5c2248]">
           <div>
-            <div className="font-extrabold text-[#ffe066]">Tumble Feature</div>
+            <div className="font-extrabold text-[#c2186e]">Tumble Feature</div>
             After every winning spin, winning clusters pop and vanish. Remaining symbols drop down via gravity and new symbols fall from above until no more 8+ winning clusters appear.
           </div>
           <div>
-            <div className="font-extrabold text-[#ffe066]">Free Spins & Additive Multipliers</div>
+            <div className="font-extrabold text-[#c2186e]">Free Spins & Additive Multipliers</div>
             Landing 4+ Scatters triggers 10 Free Spins (3+ Scatters during bonus add +5 Free Spins). Rainbow Multiplier Bombs stay on the grid through tumbles; once tumbles end, all visible values sum additively and multiply the tumble win (only if the tumble win &gt; 0).
           </div>
           <div>
-            <div className="font-extrabold text-[#ffe066]">Double Chance (25× Bet)</div>
+            <div className="font-extrabold text-[#c2186e]">Double Chance (25× Bet)</div>
             Turning Double Chance ON adds 25% to the active bet multiplier (20× → 25×) and raises Scatter spawn weight. Buy Feature is disabled while Double Chance is ON.
           </div>
           <div>
-            <div className="font-extrabold text-[#ffe066]">Buy Feature (100× Base Bet)</div>
+            <div className="font-extrabold text-[#c2186e]">Buy Feature (100× Base Bet)</div>
             Instantly starts a Free Spins trigger spin with 4+ guaranteed Lollipop Scatters for 100× your current base bet.
           </div>
           <div>
-            <div className="font-extrabold text-[#ffe066]">RNG & Transparency</div>
+            <div className="font-extrabold text-[#c2186e]">RNG & Transparency</div>
             This entertainment game uses cryptographic randomness (Web Crypto API) with a virtual-credit demo wallet. Configured max win cap is 21,100× base bet. No real-money deposits, withdrawals, or wagering exist.
           </div>
         </div>
@@ -689,52 +696,93 @@ export const InfoModal: React.FC<{
       {tab === 'HISTORY' && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2 text-center">
-            <div className="rounded-xl bg-white/[0.06] p-2">
-              <div className="text-[10px] font-bold text-white/60">TOTAL SPINS</div>
-              <div className="font-mono text-[15px] font-extrabold">{stats.totalSpins}</div>
+            <div className="rounded-xl bg-white border border-[#f5c4db] p-2">
+              <div className="text-[10px] font-bold text-[#8a4d70]">TOTAL SPINS</div>
+              <div className="font-mono text-[15px] font-extrabold text-[#471638]">{stats.totalSpins}</div>
             </div>
-            <div className="rounded-xl bg-white/[0.06] p-2">
-              <div className="text-[10px] font-bold text-white/60">BIGGEST WIN</div>
-              <div className="font-mono text-[15px] font-extrabold text-[#ffe066]">
+            <div className="rounded-xl bg-white border border-[#f5c4db] p-2">
+              <div className="text-[10px] font-bold text-[#8a4d70]">BIGGEST WIN</div>
+              <div className="font-mono text-[15px] font-extrabold text-[#c96200]">
                 {formatCredits(stats.biggestWin)}
               </div>
             </div>
-            <div className="rounded-xl bg-white/[0.06] p-2">
-              <div className="text-[10px] font-bold text-white/60">BONUS TRIGGERS</div>
-              <div className="font-mono text-[15px] font-extrabold text-[#ff8fd0]">
+            <div className="rounded-xl bg-white border border-[#f5c4db] p-2">
+              <div className="text-[10px] font-bold text-[#8a4d70]">BONUS TRIGGERS</div>
+              <div className="font-mono text-[15px] font-extrabold text-[#c2186e]">
                 {stats.bonusTriggers}
               </div>
             </div>
-            <div className="rounded-xl bg-white/[0.06] p-2">
-              <div className="text-[10px] font-bold text-white/60">BEST MULTIPLIER</div>
-              <div className="font-mono text-[15px] font-extrabold text-[#8eff6b]">
+            <div className="rounded-xl bg-white border border-[#f5c4db] p-2">
+              <div className="text-[10px] font-bold text-[#8a4d70]">BEST MULTIPLIER</div>
+              <div className="font-mono text-[15px] font-extrabold text-[#198f28]">
                 {stats.bestMultiplier > 0 ? `${stats.bestMultiplier}×` : '—'}
               </div>
             </div>
           </div>
 
-          <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
+          {highlights.length > 0 && (
+            <div className="rounded-2xl bg-[#fff8e6] border border-[#f5d382] p-2.5">
+              <div className="mb-1.5 text-[10px] font-black tracking-wider text-[#b85b00]">
+                TOP WIN HIGHLIGHTS (LOCAL)
+              </div>
+              <div className="space-y-1.5 max-h-[150px] overflow-y-auto pr-0.5">
+                {highlights.slice(0, 10).map((hw, idx) => (
+                  <div
+                    key={hw.spinId}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#f7dfb0] px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-black text-[#d46b00]">#{idx + 1}</span>
+                        <span className="rounded bg-[#ffe6f3] px-1 py-0.5 text-[8.5px] font-black text-[#b51c6c]">
+                          {hw.mode === 'FREE_SPINS' ? 'FS' : 'BASE'}
+                        </span>
+                        <span className="font-mono text-[10px] font-bold text-[#6e3a58]">
+                          {hw.tumbleCount}T{hw.multiplierSum > 0 ? ` · X${hw.multiplierSum}` : ''}
+                        </span>
+                      </div>
+                      {hw.bombValues.length > 0 && (
+                        <div className="mt-0.5 font-mono text-[9.5px] font-bold text-[#9c5a00] truncate">
+                          {hw.bombValues.map((v) => `X${v}`).join(' + ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-[12px] font-extrabold text-[#158c27] leading-tight">
+                        +{formatCredits(hw.win)}
+                      </div>
+                      <div className="font-mono text-[9px] font-bold text-[#8a4d70] leading-none">
+                        {hw.winMultiplier.toFixed(1)}× BET
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5 max-h-[200px] overflow-y-auto pr-1">
             {history.length === 0 && (
-              <div className="py-6 text-center text-[12px] font-bold text-white/45">
+              <div className="py-6 text-center text-[12px] font-bold text-[#9c6082]">
                 No spins recorded yet.
               </div>
             )}
             {history.slice(0, 20).map((h) => (
               <div
                 key={h.spinId}
-                className="flex items-center justify-between rounded-lg bg-white/[0.05] px-3 py-2 text-[11px]"
+                className="flex items-center justify-between rounded-xl bg-white border border-[#f7d4e5] px-3 py-2 text-[11px]"
               >
                 <div>
-                  <span className="font-extrabold text-white/90">
+                  <span className="font-extrabold text-[#571840]">
                     {h.mode === 'FREE_SPINS' ? 'FS' : 'BASE'}
                   </span>
-                  <span className="ml-2 text-white/50 font-mono">
+                  <span className="ml-2 text-[#8a4d70] font-mono">
                     {h.tumbleCount} tumble{h.tumbleCount === 1 ? '' : 's'}
                     {h.multiplierSum > 0 ? ` · ${h.multiplierSum}×` : ''}
                   </span>
                 </div>
-                <div className={`font-mono font-extrabold ${h.win > 0 ? 'text-[#8eff6b]' : 'text-white/40'}`}>
-                  {h.win > 0 ? `+${formatCredits(h.win)}` : '0.00'}
+                <div className={`font-mono font-extrabold ${h.win > 0 ? 'text-[#198f28]' : 'text-[#9c6082]'}`}>
+                  {h.win > 0 ? `+${formatCredits(h.win)}` : formatCredits(0)}
                 </div>
               </div>
             ))}

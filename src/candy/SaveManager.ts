@@ -33,6 +33,7 @@ export const DEFAULT_SAVE_DATA: SaveData = {
     bestMultiplier: 0,
   },
   history: [],
+  highlights: [],
   activeBonus: null,
 };
 
@@ -66,6 +67,7 @@ export function loadSaveData(): SaveData {
         ...(parsed.stats ?? {}),
       },
       history: Array.isArray(parsed.history) ? parsed.history.slice(0, 40) : [],
+      highlights: Array.isArray(parsed.highlights) ? parsed.highlights.slice(0, 10) : [],
       activeBonus: parsed.activeBonus && parsed.activeBonus.active ? parsed.activeBonus : null,
     };
   } catch {
@@ -79,6 +81,7 @@ export function persistSaveData(data: SaveData): void {
     const trimmed: SaveData = {
       ...data,
       history: data.history.slice(0, 40),
+      highlights: (data.highlights ?? []).slice(0, 10),
     };
     globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
   } catch {

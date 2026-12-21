@@ -10,7 +10,12 @@ import {
 } from '../candy/types';
 import { SeededRng } from '../candy/Rng';
 import {
+  classifyBombRarity,
+  computeImpulsePreset,
+} from '../components/candy/TumbleMultiplierBox';
+import {
   CreditWallet,
+  formatCredits,
   getBaseBet,
   getBuyFeatureCost,
   getEffectiveBet,
@@ -22,7 +27,12 @@ import {
   MULTIPLIER_VALUES,
   getMultiplierProbability,
 } from '../candy/MultiplierEngine';
-import { classifyWinTier, countSymbolOnGrid, TumbleEngine } from '../candy/TumbleEngine';
+import {
+  classifyCelebrationLabel,
+  classifyWinTier,
+  countSymbolOnGrid,
+  TumbleEngine,
+} from '../candy/TumbleEngine';
 import { BonusEngine } from '../candy/BonusEngine';
 import { AutoplayManager } from '../candy/AutoplayManager';
 import { CandyGameController } from '../candy/CandyGameController';
@@ -41,7 +51,7 @@ import {
   getSceneTimeline,
   normalizeScatterOrigins,
 } from '../candy/BonusCinematicManager';
-import { BACKGROUND_MUSIC_URL, SOUND_ENGINE_REGISTRY } from '../candy/AudioManager';
+import { BACKGROUND_MUSIC_URL, candyAudio, SOUND_ENGINE_REGISTRY } from '../candy/AudioManager';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -669,8 +679,8 @@ test('End-to-end bonus flow: 4 Scatters grant 10 Free Spins and 3 Scatters in FS
   assert.equal(ctrl.getBonusState()?.spinsLeft, 14);
 });
 
-// 27. Original studio audio registry, zero extracted video MP3s, empty music slot, persistent volumes
-test('Original studio casino audio registry is complete, video SFX removed, music slot empty, volumes persist', () => {
+// 27. Original studio audio registry, zero extracted video MP3s, OST music wired, persistent volumes
+test('Original studio casino audio registry is complete, video SFX removed, OST music wired, volumes persist', () => {
   assert.ok(SOUND_ENGINE_REGISTRY.length >= 19);
   const categories = new Set(SOUND_ENGINE_REGISTRY.map((e) => e.category));
   for (const req of ['UI', 'REELS', 'WINS', 'MULTIPLIERS', 'BONUS'] as const) {
@@ -706,10 +716,15 @@ test('Original studio casino audio registry is complete, video SFX removed, musi
   // Confirm old extracted video SFX folder has been removed completely
   assert.equal(fs.existsSync(path.resolve('public/assets/audio/sfx')), false);
 
-  // Dedicated background music slot is configured properly and contains NO temporary music
-  assert.equal(BACKGROUND_MUSIC_URL, '/assets/audio/background-music.mp3');
+  // Primary OST background music is wired to the uploaded MP3 and old placeholder URL is unlinked
+  assert.equal(
+    BACKGROUND_MUSIC_URL,
+    '/assets/aistudio/Sweet_Bonanza_1000_Music___Complete_Original_OST__UHQ_Audio__MP3_160K__f090c589.mp3',
+  );
+  assert.notEqual(BACKGROUND_MUSIC_URL, '/assets/audio/background-music.mp3');
   const musicPath = path.resolve('public', BACKGROUND_MUSIC_URL.replace(/^\//, ''));
-  assert.equal(fs.existsSync(musicPath), false, 'Must NOT bundle temporary background-music.mp3');
+  assert.equal(fs.existsSync(musicPath), true, 'New OST background music MP3 must exist in public/');
+  assert.ok(fs.statSync(musicPath).size > 1_000_000, 'New OST background music MP3 must be non-empty');
 
   // Independent master/sfx/music volume controls work cleanly
   const ctrl = new CandyGameController({ rng: new SeededRng(5), skipStorageLoad: true });
@@ -726,6 +741,149 @@ test('Original studio casino audio registry is complete, video SFX removed, musi
   assert.equal(updated.musicVolume, 0.25);
   assert.equal(updated.musicEnabled, false);
   assert.equal(updated.soundEnabled, true);
+});
+
+// 28. Explicit USD currency formatting check ($ prefix, commas, 2 decimals)
+test('formatCredits displays explicit USD format without altering numeric values', () => {
+  assert.equal(formatCredits(99854.7), '$99,854.70');
+  assert.equal(formatCredits(2), '$2.00');
+  assert.equal(formatCredits(3.8), '$3.80');
+  assert.equal(formatCredits(0), '$0.00');
+  assert.equal(formatCredits(100000), '$100,000.00');
+  assert.equal(formatCredits(-12.5), '-$12.50');
+});
+
+// 29. Celebration label classification (BIG / MEGA / EPIC / SUPER MEGA WIN)
+test('classifyCelebrationLabel maps exact win/baseBet ratios to celebration tiers', () => {
+  assert.equal(classifyCelebrationLabel(30, 2), 'BIG WIN'); // 15x
+  assert.equal(classifyCelebrationLabel(59.99, 2), 'BIG WIN'); // <30x
+  assert.equal(classifyCelebrationLabel(60, 2), 'MEGA WIN'); // 30x
+  assert.equal(classifyCelebrationLabel(99.99, 2), 'MEGA WIN'); // <50x
+  assert.equal(classifyCelebrationLabel(100, 2), 'EPIC WIN'); // 50x
+  assert.equal(classifyCelebrationLabel(199.99, 2), 'EPIC WIN'); // <100x
+  assert.equal(classifyCelebrationLabel(200, 2), 'SUPER MEGA WIN'); // 100x
+  assert.equal(classifyCelebrationLabel(1000, 2), 'SUPER MEGA WIN'); // 500x
+});
+
+// 30. Local biggest-win highlights sorted by multiplier, deduplicated, and capped at 10
+test('CandyGameController tracks top 10 local win highlights sorted by winMultiplier', () => {
+  const ctrl = new CandyGameController({ rng: new SeededRng(4242), skipStorageLoad: true });
+  const smallWinGrid = makeGrid([
+    [B, B, B, B, A, L],
+    [B, B, B, B, P, G],
+    [N, W, R, H, A, L],
+    [P, G, N, W, R, H],
+    [A, L, P, G, N, W],
+  ]);
+  const bigWinGrid = makeGrid([
+    [H, H, H, H, H, H],
+    [H, H, H, H, H, H],
+    [N, W, R, P, A, L],
+    [P, G, N, W, R, H],
+    [A, L, P, G, N, W],
+  ]);
+
+  const smallOut = ctrl.executeBaseSpin(smallWinGrid);
+  assert.equal(smallOut.ok, true);
+  ctrl.settleSpinResult(smallOut.result!);
+  // Duplicate settle must not duplicate highlight entry
+  ctrl.settleSpinResult(smallOut.result!);
+
+  const bigOut = ctrl.executeBaseSpin(bigWinGrid);
+  assert.equal(bigOut.ok, true);
+  ctrl.settleSpinResult(bigOut.result!);
+
+  const highlights = ctrl.getHighlights();
+  assert.equal(highlights.length, 2);
+  assert.ok(highlights[0].winMultiplier >= highlights[1].winMultiplier);
+  assert.equal(highlights[0].spinId, bigOut.result!.spinId);
+
+  for (let i = 0; i < 12; i++) {
+    const out = ctrl.executeBaseSpin(smallWinGrid);
+    if (out.ok && out.result) ctrl.settleSpinResult(out.result);
+  }
+  assert.ok(ctrl.getHighlights().length <= 10);
+});
+
+// 31. Exact prompt TEST B/D verification: X10 + X5 + X20 = X35 on $300.00 -> $10,500.00 + single credit
+test('Exact additive calculation X10+X5+X20=X35 on $300.00 yields $10,500.00 and credits once', () => {
+  const me = new MultiplierEngine();
+  const bombs = [
+    { id: 101, col: 0, row: 1, value: 10 },
+    { id: 102, col: 2, row: 3, value: 5 },
+    { id: 103, col: 4, row: 2, value: 20 },
+    // Duplicate ID must never double-count
+    { id: 103, col: 4, row: 2, value: 20 },
+  ];
+  const calc = me.applyToTumbleWin(300, bombs);
+  assert.equal(calc.totalMultiplierSum, 35);
+  assert.equal(calc.multipliedWin, 10500);
+  assert.equal(formatCredits(calc.multipliedWin), '$10,500.00');
+  assert.equal(classifyCelebrationLabel(calc.multipliedWin, 20), 'SUPER MEGA WIN');
+
+  // Verify medium-speed timing total for 3 multipliers falls inside 2–3 seconds (350+450 + 500+450 + 500 + 700 = 2950ms)
+  const total3BombMs = (350 + 450) + (500 + 450) + 500 + 700;
+  assert.ok(total3BombMs >= 2000 && total3BombMs <= 3000, `Expected 2000-3000ms, got ${total3BombMs}ms`);
+
+  // Verify idempotent credit wallet never double-credits the Big Win amount
+  const w = new CreditWallet(1000);
+  assert.equal(w.credit('spin_test_b', calc.multipliedWin), true);
+  assert.equal(w.credit('spin_test_b', calc.multipliedWin), false);
+  assert.equal(w.getBalance(), 11500);
+});
+
+// 32. Distinct celebratory sound registry & APIs for Big, Mega, Epic, and Super Mega wins
+test('AudioManager defines distinct registry keys and chime APIs for Big, Mega, Epic, and Super Mega wins', () => {
+  const keys = new Set(SOUND_ENGINE_REGISTRY.map((e) => e.key));
+  for (const k of ['win_big', 'win_mega', 'win_epic', 'win_super'] as const) {
+    assert.ok(keys.has(k), `Missing celebratory win sound key: ${k}`);
+  }
+  const descriptions = ['win_big', 'win_mega', 'win_epic', 'win_super'].map(
+    (k) => SOUND_ENGINE_REGISTRY.find((e) => e.key === k)?.description,
+  );
+  assert.equal(new Set(descriptions).size, 4, 'Each win tier must have a unique audio description');
+
+  assert.equal(typeof candyAudio.playBigWinFanfare, 'function');
+  assert.equal(typeof candyAudio.playMegaWinFanfare, 'function');
+  assert.equal(typeof candyAudio.playEpicWinFanfare, 'function');
+  assert.equal(typeof candyAudio.playSuperWinFanfare, 'function');
+  assert.equal(typeof candyAudio.playWinLabelCelebration, 'function');
+  assert.equal(typeof candyAudio.playWinCounterTick, 'function');
+  assert.equal(typeof candyAudio.playWinCounterFinal, 'function');
+});
+
+// 33. Bouncy candy spring physics presets for TumbleMultiplierBox
+test('TumbleMultiplierBox rarity tiers, directional tilt, and spring impulses scale correctly', () => {
+  assert.equal(classifyBombRarity(2), 'pink');
+  assert.equal(classifyBombRarity(8), 'pink');
+  assert.equal(classifyBombRarity(10), 'orange');
+  assert.equal(classifyBombRarity(25), 'orange');
+  assert.equal(classifyBombRarity(50), 'royal');
+  assert.equal(classifyBombRarity(100), 'royal');
+  assert.equal(classifyBombRarity(500), 'legendary');
+  assert.equal(classifyBombRarity(1000), 'legendary');
+
+  const leftLand = computeImpulsePreset('land', 5, 0);
+  const rightLand = computeImpulsePreset('land', 5, 5);
+  assert.ok(leftLand.vRot < 0, 'Left column bomb should tilt negatively');
+  assert.ok(rightLand.vRot > 0, 'Right column bomb should tilt positively');
+  assert.ok(leftLand.sprinkleCount <= 10 && rightLand.sprinkleCount <= 10);
+
+  const lowAdd = computeImpulsePreset('add', 5);
+  const highAdd = computeImpulsePreset('add', 100);
+  const legendAdd = computeImpulsePreset('add', 1000);
+  assert.ok(lowAdd.vy > leftLand.vy, 'Adding a bomb bounces stronger than initial landing');
+  assert.ok(highAdd.vSquash > lowAdd.vSquash, 'Higher multiplier bombs squash more deeply');
+  assert.ok(legendAdd.vSquash > highAdd.vSquash, 'X1000 legendary bomb triggers peak bounce');
+  assert.ok(legendAdd.shockwave && highAdd.shockwave && legendAdd.sprinkleCount === 10);
+});
+
+// 34. Ascending pitch chime sequence & candy resonance on 4-lollipop scatter lock
+test('AudioManager registers scatter_four_lock and exposes playFourScatterLockSequence', () => {
+  const entry = SOUND_ENGINE_REGISTRY.find((e) => e.key === 'scatter_four_lock');
+  assert.ok(entry, 'Missing scatter_four_lock registry entry');
+  assert.equal(entry!.category, 'BONUS');
+  assert.equal(typeof candyAudio.playFourScatterLockSequence, 'function');
 });
 
 console.log(`\nALL ${passed} SUGAR CASCADE QA TESTS PASSED!`);

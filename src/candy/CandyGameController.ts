@@ -22,6 +22,7 @@ import {
   SaveData,
   SettingsConfig,
   SpinSequenceResult,
+  WinHighlightEntry,
 } from './types';
 
 export interface SpinExecutionOutcome {
@@ -50,6 +51,7 @@ export class CandyGameController {
   private settings: SettingsConfig;
   private stats: GameStats;
   private history: RoundHistoryEntry[];
+  private highlights: WinHighlightEntry[];
   private spinSeq = 0;
 
   constructor(options?: { rng?: RngSource; initialSave?: SaveData; skipStorageLoad?: boolean }) {
@@ -62,6 +64,7 @@ export class CandyGameController {
     this.settings = { ...save.settings };
     this.stats = { ...save.stats };
     this.history = [...save.history];
+    this.highlights = Array.isArray(save.highlights) ? [...save.highlights] : [];
     this.bonusEngine = new BonusEngine(save.activeBonus);
     this.skipPersist = Boolean(options?.skipStorageLoad);
   }
@@ -106,6 +109,10 @@ export class CandyGameController {
 
   getHistory(): RoundHistoryEntry[] {
     return [...this.history];
+  }
+
+  getHighlights(): WinHighlightEntry[] {
+    return [...this.highlights];
   }
 
   getBonusState() {
@@ -174,6 +181,7 @@ export class CandyGameController {
     this.settings = { ...fresh.settings };
     this.stats = { ...fresh.stats };
     this.history = [];
+    this.highlights = [];
     this.bonusEngine.clear();
     this.autoplayManager.stop();
     return fresh;
@@ -358,6 +366,29 @@ export class CandyGameController {
       this.history.length = 40;
     }
 
+    if (result.finalWin > 0 && !this.highlights.some((h) => h.spinId === result.spinId)) {
+      const winMultiplier =
+        result.baseBet > 0 ? Math.round((result.finalWin / result.baseBet) * 100) / 100 : 0;
+      const bombValues = result.activeBombs.map((b) => b.value).sort((a, b) => b - a);
+      this.highlights.push({
+        spinId: result.spinId,
+        timestamp: Date.now(),
+        mode: result.mode,
+        baseBet: result.baseBet,
+        bet: result.effectiveBet,
+        win: result.finalWin,
+        winMultiplier,
+        tumbleCount: result.steps.length,
+        multiplierSum: result.totalMultiplierSum,
+        bombValues,
+        scatterCount: result.scatterCount,
+      });
+      this.highlights.sort((a, b) => b.winMultiplier - a.winMultiplier || b.win - a.win);
+      if (this.highlights.length > 10) {
+        this.highlights.length = 10;
+      }
+    }
+
     this.save();
     return {
       credits: this.wallet.getBalance(),
@@ -378,6 +409,7 @@ export class CandyGameController {
       settings: this.settings,
       stats: this.stats,
       history: this.history,
+      highlights: this.highlights,
       activeBonus: bonus && bonus.active
         ? {
             active: bonus.active,

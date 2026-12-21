@@ -185,4 +185,49 @@ class PerformanceDiagnosticsManager {
   }
 }
 
+export interface DeviceProfile {
+  isLowEnd: boolean;
+  saveData: boolean;
+  maxDpr: number;
+  particleScale: number;
+}
+
+let cachedProfile: DeviceProfile | null = null;
+
+/**
+ * Lightweight, read-only device capability detector for adaptive mobile polish.
+ * Scales only non-essential visual effects (DPR cap, particle count, heavy shadows)
+ * without ever altering game rules, RNG, payouts, or core symbol clarity.
+ */
+export function detectDeviceProfile(): DeviceProfile {
+  if (cachedProfile) return cachedProfile;
+  if (typeof navigator === 'undefined') {
+    return { isLowEnd: false, saveData: false, maxDpr: 2, particleScale: 1 };
+  }
+  const nav = navigator as Navigator & {
+    deviceMemory?: number;
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  const mem = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : undefined;
+  const cores = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : undefined;
+  const saveData = Boolean(nav.connection?.saveData);
+  const effType = nav.connection?.effectiveType;
+  const slowNet = effType === 'slow-2g' || effType === '2g';
+
+  const isLowEnd =
+    saveData ||
+    slowNet ||
+    (mem !== undefined && mem <= 3) ||
+    (cores !== undefined && cores <= 4);
+
+  cachedProfile = {
+    isLowEnd,
+    saveData: saveData || slowNet,
+    maxDpr: isLowEnd ? 1.5 : 2,
+    particleScale: isLowEnd ? 0.55 : 1,
+  };
+  return cachedProfile;
+}
+
 export const perfManager = new PerformanceDiagnosticsManager();
+

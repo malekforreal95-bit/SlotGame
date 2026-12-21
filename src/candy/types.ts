@@ -192,6 +192,20 @@ export interface GameStats {
   bestMultiplier: number;
 }
 
+export interface WinHighlightEntry {
+  spinId: string;
+  timestamp: number;
+  mode: GameMode;
+  baseBet: number;
+  bet: number;
+  win: number;
+  winMultiplier: number;
+  tumbleCount: number;
+  multiplierSum: number;
+  bombValues: number[];
+  scatterCount: number;
+}
+
 export interface SaveData {
   version: number;
   credits: number;
@@ -199,6 +213,7 @@ export interface SaveData {
   settings: SettingsConfig;
   stats: GameStats;
   history: RoundHistoryEntry[];
+  highlights?: WinHighlightEntry[];
   activeBonus: {
     active: boolean;
     spinsLeft: number;

@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronsRight,
@@ -27,10 +27,11 @@ import {
   getEffectiveBet,
 } from './candy/BetManager';
 import { EXTRA_CASINO_ASSETS, SYMBOL_REGISTRY } from './candy/SymbolRegistry';
-import { EngineState, perfManager } from './candy/PerformanceManager';
+import { detectDeviceProfile, EngineState, perfManager } from './candy/PerformanceManager';
 import {
   AutoplayConfig,
   BetConfig,
+  CandySymbol,
   GameMode,
   Grid6x5,
   SettingsConfig,
@@ -40,25 +41,47 @@ import {
 } from './candy/types';
 import { SugarLogo } from './components/candy/SugarLogo';
 import { TumbleBoardCanvas, TumbleBoardHandle } from './components/candy/TumbleBoardCanvas';
+import {
+  MultiplierBounceEvent,
+  MultiplierImpulseKind,
+  TumbleMultiplierBox,
+} from './components/candy/TumbleMultiplierBox';
+import { OfflineIndicator, PWAInstallButton } from './components/candy/PWAInstallButton';
 import { SplashIntro } from './components/candy/SplashIntro';
-import {
-  AutoplayModal,
-  BetModal,
-  BuyFeatureModal,
-  InfoModal,
-  SettingsModal,
-} from './components/candy/GameModals';
-import {
-  BonusOutroOverlay,
-  LollipopWipeOverlay,
-  WinCelebrationOverlay,
-} from './components/candy/CelebrationOverlay';
-import { CinematicBonusOverlay } from './components/candy/CinematicBonusOverlay';
 import {
   BonusCinematicKind,
   bonusCinematicManager,
   ScatterOrigin,
 } from './candy/BonusCinematicManager';
+import { classifyCelebrationLabel } from './candy/TumbleEngine';
+
+const BuyFeatureModal = lazy(() =>
+  import('./components/candy/GameModals').then((m) => ({ default: m.BuyFeatureModal })),
+);
+const AutoplayModal = lazy(() =>
+  import('./components/candy/GameModals').then((m) => ({ default: m.AutoplayModal })),
+);
+const BetModal = lazy(() =>
+  import('./components/candy/GameModals').then((m) => ({ default: m.BetModal })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/candy/GameModals').then((m) => ({ default: m.SettingsModal })),
+);
+const InfoModal = lazy(() =>
+  import('./components/candy/GameModals').then((m) => ({ default: m.InfoModal })),
+);
+const LollipopWipeOverlay = lazy(() =>
+  import('./components/candy/CelebrationOverlay').then((m) => ({ default: m.LollipopWipeOverlay })),
+);
+const BonusOutroOverlay = lazy(() =>
+  import('./components/candy/CelebrationOverlay').then((m) => ({ default: m.BonusOutroOverlay })),
+);
+const WinCelebrationOverlay = lazy(() =>
+  import('./components/candy/CelebrationOverlay').then((m) => ({ default: m.WinCelebrationOverlay })),
+);
+const CinematicBonusOverlay = lazy(() =>
+  import('./components/candy/CinematicBonusOverlay').then((m) => ({ default: m.CinematicBonusOverlay })),
+);
 
 type ActiveModal = 'NONE' | 'BUY' | 'AUTOPLAY' | 'BET' | 'SETTINGS' | 'INFO';
 
@@ -70,13 +93,34 @@ export default function App() {
   const controller = controllerRef.current;
 
   const boardRef = useRef<TumbleBoardHandle | null>(null);
-  const gridSlotRef = useRef<HTMLDivElement | null>(null);
-  const initialGridRef = useRef<Grid6x5>(controller.createPreviewGrid());
+  const gridSlotRef = useRef<HTMLElement | null>(null);
+  const hudWrapRef = useRef<HTMLDivElement | null>(null);
+  const initialGridRef = useRef<Grid6x5 | null>(null);
+  if (!initialGridRef.current) {
+    const preview = controller.createPreviewGrid();
+    // Ensure the idle landing preview showcases an oversized spiral lollipop strictly inside the reels (zero effect on RNG spins)
+    const hasScatter = preview.some((col) => col.some((cell) => cell?.symbol === CandySymbol.SCATTER));
+    if (!hasScatter && preview[3]?.[2]) {
+      preview[3][2] = { ...preview[3][2], symbol: CandySymbol.SCATTER };
+    }
+    initialGridRef.current = preview;
+  }
   const busyRef = useRef(false);
   const lastTapRef = useRef(0);
+  const mountedRef = useRef(true);
   const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const wipeTimersRef = useRef<number[]>([]);
   const overlayResolveRef = useRef<(() => void) | null>(null);
   const [gridDims, setGridDims] = useState<{ w: number; h: number }>({ w: 348, h: 290 });
+  const [isLandscape, setIsLandscape] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(orientation: landscape)').matches
+      : false,
+  );
+  const [freeSpinsBgMounted, setFreeSpinsBgMounted] = useState<boolean>(
+    () => controller.getMode() === GameMode.FREE_SPINS,
+  );
 
   const [showSplash, setShowSplash] = useState<boolean>(() => !controller.getSettings().hideSplash);
   const [credits, setCredits] = useState<number>(() => controller.getCredits());
@@ -96,6 +140,7 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [statusLine, setStatusLine] = useState<string>('READY TO SPIN');
+  const [tumbleCount, setTumbleCount] = useState<number>(0);
   const [tumbleBanner, setTumbleBanner] = useState<{
     visible: boolean;
     baseWin: number;
@@ -103,6 +148,25 @@ export default function App() {
     finalWin: number;
     multiplied: boolean;
   }>({ visible: false, baseWin: 0, multSum: 0, finalWin: 0, multiplied: false });
+  const [multiplierBox, setMultiplierBox] = useState<{
+    targetValue: number;
+    displayValue: number;
+    lastAdded: number | null;
+    equation: string;
+    pulseKey: number;
+  }>({ targetValue: 0, displayValue: 0, lastAdded: null, equation: '', pulseKey: 0 });
+  const [multBounce, setMultBounce] = useState<MultiplierBounceEvent | null>(null);
+  const multBounceSeqRef = useRef<number>(0);
+  const multDisplayRef = useRef<number>(0);
+  const multClearTimerRef = useRef<number | null>(null);
+
+  const triggerMultiplierBounce = useCallback(
+    (kind: MultiplierImpulseKind, value: number, col?: number) => {
+      multBounceSeqRef.current += 1;
+      setMultBounce({ seq: multBounceSeqRef.current, kind, value, col });
+    },
+    [],
+  );
 
   const [wipeVisible, setWipeVisible] = useState(false);
   const [cinematic, setCinematic] = useState<{
@@ -125,7 +189,9 @@ export default function App() {
     visible: boolean;
     tier: WinTier;
     amount: number;
-  }>({ visible: false, tier: WinTier.NONE, amount: 0 });
+    baseBet: number;
+    autoSkipFast: boolean;
+  }>({ visible: false, tier: WinTier.NONE, amount: 0, baseBet: 2, autoSkipFast: false });
 
   useEffect(() => {
     candyAudio.configure({
@@ -148,11 +214,75 @@ export default function App() {
   }, [mode]);
 
   useEffect(() => {
+    const target = multiplierBox.targetValue;
+    const from = multDisplayRef.current;
+    if (target === from) return;
+    if (settings.reducedMotion || target < from) {
+      multDisplayRef.current = target;
+      setMultiplierBox((prev) => (prev.displayValue === target ? prev : { ...prev, displayValue: target }));
+      return;
+    }
+
+    const start = performance.now();
+    const duration = 320;
+    let raf = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = Math.round(from + (target - from) * eased);
+      multDisplayRef.current = next;
+      setMultiplierBox((prev) => (prev.displayValue === next ? prev : { ...prev, displayValue: next }));
+      if (t < 1) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        multDisplayRef.current = target;
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [multiplierBox.targetValue, settings.reducedMotion]);
+
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (multClearTimerRef.current !== null) window.clearTimeout(multClearTimerRef.current);
+      for (const id of wipeTimersRef.current) window.clearTimeout(id);
+      wipeTimersRef.current = [];
       candyAudio.stopAll();
     };
   }, []);
+
+  // Track orientation via matchMedia so only the active background JPEG is fetched on boot
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(orientation: landscape)');
+    const onChange = (e: MediaQueryListEvent) => setIsLandscape(e.matches);
+    setIsLandscape(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Mount Free Spins background when entering bonus, or warm quietly during idle on normal networks
+  useEffect(() => {
+    if (mode === GameMode.FREE_SPINS || cinematic.visible) {
+      setFreeSpinsBgMounted(true);
+      return;
+    }
+    if (freeSpinsBgMounted || detectDeviceProfile().saveData) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => setFreeSpinsBgMounted(true), { timeout: 5000 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(() => setFreeSpinsBgMounted(true), 3500);
+    return () => window.clearTimeout(id);
+  }, [mode, cinematic.visible, freeSpinsBgMounted]);
 
   // Exact mathematical 6:5 aspect fitter inside available single-screen area
   useEffect(() => {
@@ -161,8 +291,16 @@ export default function App() {
     const fit = () => {
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
-      const w = Math.floor(Math.min(r.width, r.height * 1.2));
-      const h = Math.floor(w / 1.2);
+      const hudH = hudWrapRef.current ? hudWrapRef.current.getBoundingClientRect().height : 64;
+      const isPortrait = window.innerHeight >= window.innerWidth;
+      const availW = Math.max(240, r.width - 2);
+      const availH = Math.max(190, r.height - hudH - 12);
+      // Fill ~97-98% of available phone width; allow taller portrait reel cells (up to 1.02×width, cell ratio <= 1.22)
+      // while TumbleBoardCanvas renders symbols using Math.min(cellW, cellH) with zero stretching or distortion.
+      const maxH = isPortrait ? availW * 1.02 : availW / 1.2;
+      const targetH = Math.min(availH, maxH);
+      const w = Math.floor(Math.min(availW, targetH * 1.2));
+      const h = Math.floor(Math.min(availH, Math.max(w / 1.2, targetH)));
       setGridDims((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     };
     fit();
@@ -176,8 +314,12 @@ export default function App() {
   }, []);
 
   const flashToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToastMsg(msg);
-    window.setTimeout(() => {
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToastMsg((prev) => (prev === msg ? null : prev));
     }, 2200);
   }, []);
@@ -212,9 +354,18 @@ export default function App() {
   const triggerWipeTransition = useCallback(async (targetMode: GameMode) => {
     candyAudio.playLollipopWipe();
     setWipeVisible(true);
-    await new Promise((r) => setTimeout(r, 620));
+    await new Promise<void>((resolve) => {
+      const id = window.setTimeout(resolve, 620);
+      wipeTimersRef.current.push(id);
+    });
+    if (!mountedRef.current) return;
     setMode(targetMode);
-    await new Promise((r) => setTimeout(r, 820));
+    await new Promise<void>((resolve) => {
+      const id = window.setTimeout(resolve, 820);
+      wipeTimersRef.current.push(id);
+    });
+    if (!mountedRef.current) return;
+    wipeTimersRef.current = [];
     setWipeVisible(false);
   }, []);
 
@@ -265,6 +416,14 @@ export default function App() {
     (result: SpinSequenceResult): Promise<void> => {
       return new Promise((resolve) => {
         setStatusLine('SPINNING...');
+        setTumbleCount(0);
+        if (multClearTimerRef.current !== null) {
+          window.clearTimeout(multClearTimerRef.current);
+          multClearTimerRef.current = null;
+        }
+        multDisplayRef.current = 0;
+        setMultiplierBox({ targetValue: 0, displayValue: 0, lastAdded: null, equation: '', pulseKey: 0 });
+        setMultBounce(null);
         setTumbleBanner({
           visible: false,
           baseWin: 0,
@@ -280,7 +439,12 @@ export default function App() {
         }
 
         handle.playSpinSequence(result, {
-          onStepWin: (_stepWin, cumulative, clusters: WinningCluster[]) => {
+          onStepWin: (_stepWin, cumulative, clusters: WinningCluster[], tumbleStep?: number) => {
+            if (typeof tumbleStep === 'number' && tumbleStep >= 0) {
+              setTumbleCount(tumbleStep);
+            } else if (clusters.length > 0) {
+              setTumbleCount((prev) => prev + 1);
+            }
             if (cumulative > 0) {
               setLastWin(cumulative);
               setTumbleBanner({
@@ -296,15 +460,49 @@ export default function App() {
               }
             }
           },
-          onMultiplierAdd: (runningSum) => {
+          onMultiplierBombLand: (bombValue, col) => {
+            triggerMultiplierBounce('land', bombValue, col);
+          },
+          onMultiplierAdd: (runningSum, bombValue, _bombIndex, _totalBombs) => {
+            triggerMultiplierBounce('add', bombValue);
+            const prevSum = runningSum - bombValue;
+            const equation =
+              prevSum > 0 ? `X${prevSum} + X${bombValue} = X${runningSum}` : `X${bombValue}`;
+            setMultiplierBox((prev) => ({
+              ...prev,
+              targetValue: runningSum,
+              lastAdded: bombValue,
+              equation,
+              pulseKey: prev.pulseKey + 1,
+            }));
+            if (multClearTimerRef.current !== null) {
+              window.clearTimeout(multClearTimerRef.current);
+            }
+            multClearTimerRef.current = window.setTimeout(() => {
+              setMultiplierBox((prev) => ({ ...prev, lastAdded: null }));
+              multClearTimerRef.current = null;
+            }, 460);
             setTumbleBanner((prev) => ({
               ...prev,
               visible: true,
               multSum: runningSum,
+              finalWin: Math.round((prev.baseWin * runningSum + Number.EPSILON) * 100) / 100,
             }));
             vibrate(22);
           },
           onFinalMultipliedWin: (baseWin, multSum, finalWin) => {
+            if (multClearTimerRef.current !== null) {
+              window.clearTimeout(multClearTimerRef.current);
+              multClearTimerRef.current = null;
+            }
+            multDisplayRef.current = multSum;
+            setMultiplierBox((prev) => ({
+              targetValue: multSum,
+              displayValue: multSum,
+              lastAdded: null,
+              equation: prev.equation || `X${multSum}`,
+              pulseKey: prev.pulseKey + 1,
+            }));
             setLastWin(finalWin);
             setTumbleBanner({
               visible: true,
@@ -313,7 +511,8 @@ export default function App() {
               finalWin,
               multiplied: true,
             });
-            setStatusLine(`${formatCredits(baseWin)} × ${multSum}× = ${formatCredits(finalWin)}`);
+            setStatusLine(`${formatCredits(baseWin)} × X${multSum} = ${formatCredits(finalWin)}`);
+            triggerMultiplierBounce('final', multSum);
             vibrate(42);
           },
           onSequenceComplete: () => {
@@ -322,7 +521,7 @@ export default function App() {
         });
       });
     },
-    [vibrate],
+    [vibrate, triggerMultiplierBounce],
   );
 
   const runSpinCycleRef = useRef<(buyFeature?: boolean) => Promise<void>>(async () => {});
@@ -387,15 +586,24 @@ export default function App() {
 
         if (result.winTier !== WinTier.NONE) {
           perfManager.transitionTo(EngineState.WIN_PRESENTATION);
-          candyAudio.playWinTierCelebration(result.winTier);
+          const winLabel = classifyCelebrationLabel(result.finalWin, result.baseBet);
+          candyAudio.playWinLabelCelebration(winLabel);
           vibrate(85);
-          setCelebration({ visible: true, tier: result.winTier, amount: result.finalWin });
-          if (shouldSkipFast) {
-            await new Promise((r) => setTimeout(r, 1050));
-          } else {
-            await waitForOverlayDismiss();
-          }
-          setCelebration({ visible: false, tier: WinTier.NONE, amount: 0 });
+          setCelebration({
+            visible: true,
+            tier: result.winTier,
+            amount: result.finalWin,
+            baseBet: result.baseBet,
+            autoSkipFast: shouldSkipFast,
+          });
+          await waitForOverlayDismiss();
+          setCelebration({
+            visible: false,
+            tier: WinTier.NONE,
+            amount: 0,
+            baseBet: result.baseBet,
+            autoSkipFast: false,
+          });
         }
 
         if (settled.bonusStarted) {
@@ -418,9 +626,12 @@ export default function App() {
           perfManager.transitionTo(EngineState.FREE_SPINS);
           setStatusLine(`FREE SPINS LEFT ${awarded}`);
           busyRef.current = false;
+          if (!mountedRef.current) return;
           setIsSpinning(false);
+          if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
           autoTimerRef.current = setTimeout(() => {
-            void runSpinCycleRef.current(false);
+            autoTimerRef.current = null;
+            if (mountedRef.current) void runSpinCycleRef.current(false);
           }, 520);
           return;
         }
@@ -451,6 +662,10 @@ export default function App() {
           await waitForOverlayDismiss();
           setBonusOutro({ visible: false, totalWin: 0, totalSpins: 10 });
           await triggerWipeTransition(GameMode.BASE);
+          setTumbleCount(0);
+          multDisplayRef.current = 0;
+          setMultiplierBox({ targetValue: 0, displayValue: 0, lastAdded: null, equation: '', pulseKey: 0 });
+          setMultBounce(null);
           setTumbleBanner({ visible: false, baseWin: 0, multSum: 0, finalWin: 0, multiplied: false });
           setBonusSpinsLeft(0);
           setBonusTotalWin(0);
@@ -465,12 +680,15 @@ export default function App() {
           controller.getMode() === GameMode.FREE_SPINS ? EngineState.FREE_SPINS : EngineState.IDLE,
         );
         busyRef.current = false;
+        if (!mountedRef.current) return;
         setIsSpinning(false);
 
         if (controller.getMode() === GameMode.FREE_SPINS) {
           const delay = settings.turboSpin ? 200 : settings.quickSpin ? 360 : 580;
+          if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
           autoTimerRef.current = setTimeout(() => {
-            void runSpinCycleRef.current(false);
+            autoTimerRef.current = null;
+            if (mountedRef.current) void runSpinCycleRef.current(false);
           }, delay);
           return;
         }
@@ -492,8 +710,10 @@ export default function App() {
           }
           setAutoplay(controller.getAutoplayConfig());
           const delay = autoCfg.turboSpin ? 180 : autoCfg.quickSpin ? 320 : 520;
+          if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
           autoTimerRef.current = setTimeout(() => {
-            void runSpinCycleRef.current(false);
+            autoTimerRef.current = null;
+            if (mountedRef.current) void runSpinCycleRef.current(false);
           }, delay);
         }
       } catch (err) {
@@ -546,19 +766,26 @@ export default function App() {
     void runSpinCycle(false);
   };
 
+  const keyHandlerStateRef = useRef<{
+    blocked: boolean;
+    onTap: () => void;
+  }>({ blocked: false, onTap: handlePrimarySpinTap });
+  keyHandlerStateRef.current = {
+    blocked: showSplash || activeModal !== 'NONE' || cinematic.visible || bonusOutro.visible || celebration.visible,
+    onTap: handlePrimarySpinTap,
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (showSplash || activeModal !== 'NONE' || cinematic.visible || bonusOutro.visible || celebration.visible) {
-        return;
-      }
+      if (keyHandlerStateRef.current.blocked) return;
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
-        handlePrimarySpinTap();
+        keyHandlerStateRef.current.onTap();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, []);
 
   const handleUpdateSettings = (partial: Partial<SettingsConfig>) => {
     setSettings(controller.updateSettings(partial));
@@ -608,26 +835,33 @@ export default function App() {
           candyAudio.unlock();
           handleUpdateSettings({ soundEnabled: !settings.soundEnabled });
         }}
-        className="luxury-round-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#ffe48a] cursor-pointer"
+        className="luxury-round-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#a61c62] cursor-pointer"
         aria-label={settings.soundEnabled ? 'Mute sound' : 'Unmute sound'}
       >
-        {settings.soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-rose-400" />}
+        {settings.soundEnabled ? (
+          <Volume2 className="h-[18px] w-[18px]" strokeWidth={2.4} />
+        ) : (
+          <VolumeX className="h-[18px] w-[18px] text-rose-500" strokeWidth={2.4} />
+        )}
       </button>
 
       <SugarLogo compact className="min-w-0 flex-1" />
 
-      <button
-        type="button"
-        onClick={() => {
-          candyAudio.unlock();
-          candyAudio.playClick();
-          setActiveModal('SETTINGS');
-        }}
-        className="luxury-round-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#ffe48a] cursor-pointer"
-        aria-label="System settings"
-      >
-        <Menu className="h-4 w-4" />
-      </button>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <PWAInstallButton variant="icon" />
+        <button
+          type="button"
+          onClick={() => {
+            candyAudio.unlock();
+            candyAudio.playClick();
+            setActiveModal('SETTINGS');
+          }}
+          className="luxury-round-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#a61c62] cursor-pointer"
+          aria-label="System settings"
+        >
+          <Menu className="h-[18px] w-[18px]" strokeWidth={2.4} />
+        </button>
+      </div>
     </header>
   );
 
@@ -641,12 +875,12 @@ export default function App() {
           candyAudio.playClick();
           setActiveModal('BUY');
         }}
-        className="buy-feature-luxury flex flex-col items-center justify-center rounded-xl px-2 py-1.5 text-center transition active:scale-95 disabled:opacity-45 disabled:grayscale-[0.4] disabled:cursor-not-allowed cursor-pointer"
+        className="buy-feature-luxury flex flex-col items-center justify-center rounded-2xl px-2 py-1.5 text-center transition active:scale-95 disabled:opacity-45 disabled:grayscale-[0.4] disabled:cursor-not-allowed cursor-pointer"
       >
-        <span className="text-[10px] font-black tracking-wider text-pink-100 leading-none">
+        <span className="relative z-10 text-[10px] font-black tracking-wider text-white drop-shadow-[0_1px_1px_rgba(128,10,64,0.65)] leading-none">
           BUY FEATURE
         </span>
-        <span className="candy-font font-mono text-[17px] sm:text-[18px] font-bold leading-tight text-[#fff59d]">
+        <span className="relative z-10 candy-font font-mono text-[17px] sm:text-[18px] font-bold leading-tight text-[#fff8b5] drop-shadow-[0_2px_2px_rgba(128,10,64,0.72)]">
           {formatCredits(buyCost)}
         </span>
       </button>
@@ -655,15 +889,15 @@ export default function App() {
         type="button"
         disabled={betLocked}
         onClick={handleToggleDoubleChance}
-        className="double-chance-luxury flex flex-col items-center justify-center rounded-xl px-2 py-1 text-center transition active:scale-95 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer"
+        className="double-chance-luxury flex flex-col items-center justify-center rounded-2xl px-2 py-1 text-center transition active:scale-95 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer"
       >
-        <div className="text-[9.5px] font-black tracking-wide text-white leading-tight">
-          BET <span className="font-mono text-[#fff59d]">{formatCredits(doublePreviewBet)}</span> · 2× CHANCE
+        <div className="relative z-10 text-[9.5px] font-black tracking-wide text-white drop-shadow-[0_1px_1px_rgba(10,82,18,0.65)] leading-tight">
+          BET <span className="font-mono text-[#fff8b5]">{formatCredits(doublePreviewBet)}</span> · 2× CHANCE
         </div>
-        <div className="mt-0.5 flex items-center gap-1 rounded-full bg-black/40 px-2 py-0.5">
+        <div className="relative z-10 mt-0.5 flex items-center gap-1 rounded-full bg-[#0e5c15]/40 px-2 py-0.5">
           <span
             className={`flex h-3.5 w-3.5 items-center justify-center rounded-full ${
-              betConfig.doubleChance ? 'bg-[#ffe866] text-[#144d00]' : 'bg-white/90 text-[#1b6e00]'
+              betConfig.doubleChance ? 'bg-[#ffe866] text-[#145900]' : 'bg-white text-[#1b7a00]'
             }`}
           >
             <ArrowRight className="h-2.5 w-2.5" strokeWidth={3.5} />
@@ -676,14 +910,14 @@ export default function App() {
     </section>
   ) : (
     <section
-      className="luxury-status-strip flex w-full items-center justify-between rounded-xl px-3 py-1.5 shrink-0"
+      className="luxury-status-strip flex w-full items-center justify-between rounded-2xl px-3 py-1.5 shrink-0"
       aria-label="Free Spins progress"
     >
-      <div className="text-[11px] font-black tracking-wider text-pink-200">
-        FREE SPINS <span className="ml-1 font-mono text-[15px] text-[#ffe066]">{bonusSpinsLeft}</span>
+      <div className="text-[11px] font-black tracking-wider text-[#b51c6c]">
+        FREE SPINS <span className="ml-1 font-mono text-[15px] text-[#e06a00]">{bonusSpinsLeft}</span>
       </div>
-      <div className="text-[11px] font-black tracking-wider text-white/80">
-        BONUS <span className="ml-1 font-mono text-[15px] text-[#ffe066]">{formatCredits(bonusTotalWin)}</span>
+      <div className="text-[11px] font-black tracking-wider text-[#6f2c5b]">
+        BONUS <span className="ml-1 font-mono text-[15px] text-[#16912a]">{formatCredits(bonusTotalWin)}</span>
       </div>
     </section>
   );
@@ -693,7 +927,7 @@ export default function App() {
       className="flex w-full items-center justify-between gap-1.5 px-0.5 shrink-0"
       aria-label="Main game controls"
     >
-      {/* Left utility cluster: Autoplay & Bet Modal */}
+      {/* Left utility cluster: Autoplay & Bet- */}
       <div className="flex items-center gap-1.5">
         <button
           type="button"
@@ -709,42 +943,47 @@ export default function App() {
             }
           }}
           className={`luxury-round-btn flex h-10 w-10 items-center justify-center rounded-full cursor-pointer disabled:opacity-40 ${
-            autoplay.enabled ? '!bg-[#c2187a] !border-[#ffe88a]' : 'text-[#ffe48a]'
+            autoplay.enabled
+              ? '!bg-gradient-to-b !from-[#ff6ec2] !to-[#e01470] !border-[#fffdf5] !text-white'
+              : 'text-[#a61c62]'
           }`}
           aria-label="Autoplay settings"
         >
-          <Repeat className="h-4.5 w-4.5" />
+          <Repeat className="h-[18px] w-[18px]" strokeWidth={2.4} />
         </button>
 
         <button
           type="button"
           disabled={betLocked}
           onClick={() => handleStepBet(-1)}
-          className="luxury-round-btn flex h-10 w-10 items-center justify-center rounded-full text-white disabled:opacity-35 cursor-pointer"
+          className="luxury-round-btn flex h-10 w-10 items-center justify-center rounded-full text-[#a61c62] disabled:opacity-35 cursor-pointer"
           aria-label="Decrease bet"
         >
-          <Minus className="h-5 w-5" strokeWidth={3} />
+          <Minus className="h-5 w-5" strokeWidth={2.8} />
         </button>
       </div>
 
-      {/* Central Metallic Gold Spin Button */}
+      {/* Central Glossy Candy Spin Button */}
       <button
         type="button"
         onClick={handlePrimarySpinTap}
-        className="spin-btn-luxury flex h-[64px] w-[64px] sm:h-[68px] sm:w-[68px] shrink-0 items-center justify-center rounded-full text-[#fff6c2] transition-transform duration-150 cursor-pointer"
+        className="spin-btn-luxury flex h-[60px] w-[60px] sm:h-[66px] sm:w-[66px] shrink-0 items-center justify-center rounded-full text-white transition-transform duration-150 cursor-pointer"
         aria-label={isSpinning ? 'Skip animation' : autoplay.enabled ? 'Stop autoplay' : 'Spin'}
       >
         {isSpinning ? (
-          <Square className="h-6.5 w-6.5 fill-[#ff3864] text-[#ff3864] drop-shadow-[0_0_8px_rgba(255,56,100,0.85)]" />
+          <Square className="relative z-10 h-6 w-6 fill-white text-white drop-shadow-[0_2px_3px_rgba(150,14,68,0.55)]" strokeWidth={2.2} />
         ) : autoplay.enabled ? (
-          <div className="flex flex-col items-center leading-none">
-            <span className="candy-font font-mono text-[19px] font-bold text-[#ffe066]">
+          <div className="relative z-10 flex flex-col items-center leading-none">
+            <span className="candy-font font-mono text-[19px] font-bold text-[#fffde0] drop-shadow-[0_2px_3px_rgba(140,22,68,0.7)]">
               {autoplay.remainingSpins}
             </span>
-            <span className="text-[7.5px] font-black tracking-widest text-white/85">STOP</span>
+            <span className="text-[7.5px] font-black tracking-widest text-white">STOP</span>
           </div>
         ) : (
-          <RotateCw className="h-8.5 w-8.5 drop-shadow-[0_2px_4px_rgba(0,0,0,0.65)]" strokeWidth={2.9} />
+          <RotateCw
+            className="relative z-10 h-8 w-8 drop-shadow-[0_2px_3px_rgba(148,28,68,0.52)]"
+            strokeWidth={2.9}
+          />
         )}
       </button>
 
@@ -754,13 +993,13 @@ export default function App() {
           type="button"
           disabled={betLocked}
           onClick={() => handleStepBet(1)}
-          className="luxury-round-btn flex h-10 w-10 items-center justify-center rounded-full text-white disabled:opacity-35 cursor-pointer"
+          className="luxury-round-btn flex h-10 w-10 items-center justify-center rounded-full text-[#a61c62] disabled:opacity-35 cursor-pointer"
           aria-label="Increase bet"
         >
-          <Plus className="h-5 w-5" strokeWidth={3} />
+          <Plus className="h-5 w-5" strokeWidth={2.8} />
         </button>
 
-        <div className="flex flex-col overflow-hidden rounded-xl border border-[#ffd866]/55 bg-[#20063d]/90">
+        <div className="flex flex-col overflow-hidden rounded-xl border-2 border-[#fffaf2] bg-[#fff5fa]/92 shadow-[0_3px_10px_rgba(168,62,114,0.24)]">
           <button
             type="button"
             onClick={() => {
@@ -772,13 +1011,15 @@ export default function App() {
               });
             }}
             className={`flex h-5 w-9 items-center justify-center transition cursor-pointer ${
-              settings.quickSpin && !settings.turboSpin ? 'bg-[#e69800] text-white' : 'text-white/75'
+              settings.quickSpin && !settings.turboSpin
+                ? 'bg-gradient-to-b from-[#ffc933] to-[#ff8514] text-white'
+                : 'text-[#a63e72]'
             }`}
             aria-label="Toggle Quick Spin"
           >
             <ChevronsRight className="h-3.5 w-3.5" strokeWidth={2.8} />
           </button>
-          <div className="h-[1px] w-full bg-[#ffd866]/25" />
+          <div className="h-[1px] w-full bg-[#f5bdd9]" />
           <button
             type="button"
             onClick={() => {
@@ -790,7 +1031,9 @@ export default function App() {
               });
             }}
             className={`flex h-5 w-9 items-center justify-center transition cursor-pointer ${
-              settings.turboSpin ? 'bg-[#e61e8c] text-white' : 'text-white/75'
+              settings.turboSpin
+                ? 'bg-gradient-to-b from-[#ff6ec2] to-[#e61775] text-white'
+                : 'text-[#a63e72]'
             }`}
             aria-label="Toggle Turbo Spin"
           >
@@ -803,7 +1046,7 @@ export default function App() {
 
   const statusBarBlock = (
     <footer
-      className="luxury-status-strip flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 shrink-0"
+      className="luxury-status-strip flex w-full items-center justify-between gap-2 rounded-2xl px-2.5 py-1.5 shrink-0"
       aria-label="Credit, bet, win, and info bar"
     >
       <div className="flex items-center gap-1 min-w-0">
@@ -814,10 +1057,10 @@ export default function App() {
             candyAudio.playClick();
             setActiveModal('INFO');
           }}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 border border-[#ffd866]/45 text-[#ffe48a] cursor-pointer"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ffe6f2] border border-[#f5a8ce] text-[#b01c68] cursor-pointer hover:bg-[#ffd6ea] transition"
           aria-label="Game info and paytable"
         >
-          <Info className="h-3.5 w-3.5" />
+          <Info className="h-[15px] w-[15px]" strokeWidth={2.4} />
         </button>
 
         <button
@@ -828,31 +1071,35 @@ export default function App() {
             candyAudio.playClick();
             setActiveModal('BET');
           }}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 border border-[#ffd866]/45 text-[#ffe48a] disabled:opacity-40 cursor-pointer"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#fff1d6] border border-[#f7c86a] text-[#b86200] disabled:opacity-40 cursor-pointer hover:bg-[#ffe7b8] transition"
           aria-label="Bet settings"
         >
-          <Coins className="h-3.5 w-3.5" />
+          <Coins className="h-[15px] w-[15px]" strokeWidth={2.4} />
         </button>
       </div>
 
       <div className="flex flex-1 items-center justify-around gap-1.5 text-center leading-none min-w-0">
         <div className="min-w-0">
-          <div className="text-[8px] font-black tracking-wider text-[#ffe066]">CREDIT</div>
-          <div className="font-mono text-[11px] sm:text-[12px] font-extrabold text-white truncate">
+          <div className="text-[8px] font-black tracking-wider text-[#c45b00]">CREDIT</div>
+          <div className="font-mono text-[11px] sm:text-[12px] font-extrabold text-[#471638] truncate">
             {formatCredits(credits)}
           </div>
         </div>
-        <div className="h-5 w-[1px] bg-white/15 shrink-0" />
+        <div className="h-5 w-[1px] bg-[#f2bed7] shrink-0" />
         <div className="min-w-0">
-          <div className="text-[8px] font-black tracking-wider text-[#ffe066]">BET</div>
-          <div className="font-mono text-[11px] sm:text-[12px] font-extrabold text-white truncate">
+          <div className="text-[8px] font-black tracking-wider text-[#c41b72]">BET</div>
+          <div className="font-mono text-[11px] sm:text-[12px] font-extrabold text-[#471638] truncate">
             {formatCredits(effectiveBet)}
           </div>
         </div>
-        <div className="h-5 w-[1px] bg-white/15 shrink-0" />
+        <div className="h-5 w-[1px] bg-[#f2bed7] shrink-0" />
         <div className="min-w-0">
-          <div className="text-[8px] font-black tracking-wider text-[#ff99d6]">WIN</div>
-          <div className={`font-mono text-[11px] sm:text-[12px] font-extrabold truncate ${lastWin > 0 ? 'text-[#8eff6b]' : 'text-white/65'}`}>
+          <div className="text-[8px] font-black tracking-wider text-[#198c2b]">WIN</div>
+          <div
+            className={`font-mono text-[11px] sm:text-[12px] font-extrabold truncate ${
+              lastWin > 0 ? 'text-[#158c27]' : 'text-[#875074]'
+            }`}
+          >
             {formatCredits(lastWin)}
           </div>
         </div>
@@ -861,80 +1108,84 @@ export default function App() {
   );
 
   return (
-    <div className="relative h-[100dvh] w-[100dvw] overflow-hidden bg-[#120322] safe-shell flex items-center justify-center">
-      {/* Main Deep Purple Cosmic Candy Background */}
+    <div className="relative h-[100dvh] w-[100dvw] overflow-hidden bg-[#ffeef5] safe-shell !px-1 landscape:!px-3 flex items-center justify-center">
+      {/* Main Bright Sweet Bonanza Candy Fantasy World — renders only active orientation JPEG */}
       <img
-        src={EXTRA_CASINO_ASSETS.bgMain}
-        alt="Deep purple cosmic candy kingdom"
+        src={isLandscape ? EXTRA_CASINO_ASSETS.bgMainWide : EXTRA_CASINO_ASSETS.bgMain}
+        alt={isLandscape ? 'Wide pastel candy fantasy kingdom' : 'Bright pastel candy fantasy kingdom'}
+        decoding="async"
+        fetchPriority="high"
         referrerPolicy="no-referrer"
         className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${
           inBonus ? 'opacity-0' : 'opacity-100'
         }`}
       />
-      {/* Free Spins Twilight Background */}
-      <img
-        src={EXTRA_CASINO_ASSETS.bgFreeSpins}
-        alt="Twilight snowy candy kingdom"
-        referrerPolicy="no-referrer"
-        className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${
-          inBonus ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#170230]/55 via-[#18032c]/28 to-[#0e011c]/75" />
+      {/* Free Spins Pastel Snowy Candy Kingdom — deferred until idle or bonus */}
+      {freeSpinsBgMounted && (
+        <img
+          src={EXTRA_CASINO_ASSETS.bgFreeSpins}
+          alt="Pastel snowy candy kingdom"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${
+            inBonus ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      )}
+      {/* Subtle sunlit airy wash so foreground stays crisp without darkening the candy sky */}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#fffaf5]/16 via-transparent to-[#ffe8f2]/20" />
 
-      {/* ─── STRICT SINGLE-SCREEN 5-SECTION SHELL (Portrait Flex / Landscape 2-Col Grid) ─── */}
-      <div className="relative z-10 h-full w-full max-w-[440px] flex flex-col justify-between gap-1.5 landscape:max-w-[960px] landscape:grid landscape:grid-cols-[minmax(0,1fr)_258px] landscape:items-center landscape:gap-3">
-        {/* SECTION A (Portrait top header) */}
-        <div className="landscape:hidden">{headerBlock}</div>
+      {/* ─── STRICT ORDER: Logo → Unified HUD Box → Giant 6×5 Grid → Bonus/Feature Bar → Controls → Credit/Bet/Win ─── */}
+      <div className="relative z-10 h-full w-full max-w-[480px] flex flex-col justify-between gap-1.5 landscape:max-w-[1180px] landscape:grid landscape:grid-cols-[minmax(0,1fr)_274px] landscape:items-center landscape:gap-4">
+        {/* 1. VELORA SLOTS X1000 Header Logo & Audio/Menu Buttons */}
+        <div className="landscape:hidden px-1">{headerBlock}</div>
 
-        {/* SECTION B — 6×5 GAME GRID (Auto-scales strictly inside remaining viewport!) */}
-        <main className="relative flex-1 min-h-0 min-w-0 w-full h-full flex flex-col items-center justify-center overflow-hidden">
-          {/* Compact Top Status / Tumble Multiplier Strip */}
-          <div className="mb-1 flex h-[22px] w-full max-w-[420px] items-center justify-center shrink-0">
-            {tumbleBanner.visible ? (
-              <div className="tumble-banner-magenta flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[10.5px] font-black tracking-wide text-white animate-win-pop-in">
-                <span className="text-pink-100">TUMBLE</span>
-                <span className="font-mono text-[#fff59d]">
-                  {tumbleBanner.multiplied
-                    ? `${formatCredits(tumbleBanner.baseWin)} × ${tumbleBanner.multSum}x = ${formatCredits(tumbleBanner.finalWin)}`
-                    : tumbleBanner.multSum > 0
-                      ? `${formatCredits(tumbleBanner.baseWin)} × ${tumbleBanner.multSum}x`
-                      : formatCredits(tumbleBanner.baseWin)}
-                </span>
-              </div>
-            ) : (
-              <div className="text-[10.5px] font-extrabold tracking-widest text-[#ffe89c]/95 truncate drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
-                {statusLine}
-              </div>
-            )}
+        {/* 2. ONE Unified HUD Box + 3. Enlarged Central 6×5 Game Grid (locked tightly together with zero floating gap) */}
+        <main
+          ref={gridSlotRef}
+          className="relative flex-1 min-h-0 min-w-0 w-full h-full flex flex-col items-center justify-center gap-1.5 overflow-hidden"
+        >
+          <div ref={hudWrapRef} className="flex w-full justify-center shrink-0">
+            <TumbleMultiplierBox
+              tumbleCount={tumbleCount}
+              statusLine={statusLine}
+              baseWin={tumbleBanner.baseWin}
+              finalWin={tumbleBanner.finalWin}
+              bannerVisible={tumbleBanner.visible}
+              displayMultiplier={multiplierBox.displayValue}
+              targetMultiplier={multiplierBox.targetValue}
+              equation={multiplierBox.equation}
+              pulseKey={multiplierBox.pulseKey}
+              bounceEvent={multBounce}
+              reducedMotion={settings.reducedMotion}
+              panelWidth={gridDims.w}
+            />
           </div>
 
-          {/* Grid container sized mathematically to exact 6:5 inside available viewport */}
-          <div ref={gridSlotRef} className="relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
-            <div
-              className={`relative rounded-[13px] p-[4px] transition-shadow duration-500 ${
-                inBonus ? 'royal-grid-frame-bonus' : 'royal-grid-frame'
-              }`}
-              style={{ width: `${gridDims.w}px`, height: `${gridDims.h}px` }}
-            >
-              <TumbleBoardCanvas
-                ref={boardRef}
-                mode={mode}
-                initialGrid={initialGridRef.current}
-                quickSpin={settings.quickSpin}
-                turboSpin={settings.turboSpin}
-                reducedMotion={settings.reducedMotion}
-                batterySaver={settings.batterySaver}
-                onTapBoard={() => {
-                  if (isSpinning) boardRef.current?.skipAnimation();
-                }}
-              />
-            </div>
+          {/* Enlarged playable reel box targeting 96–98% of available mobile width */}
+          <div
+            className={`relative shrink-0 rounded-[14px] p-[3px] overflow-hidden transition-shadow duration-500 ${
+              inBonus ? 'royal-grid-frame-bonus' : 'royal-grid-frame'
+            }`}
+            style={{ width: `${gridDims.w}px`, height: `${gridDims.h}px` }}
+          >
+            <TumbleBoardCanvas
+              ref={boardRef}
+              mode={mode}
+              initialGrid={initialGridRef.current}
+              quickSpin={settings.quickSpin}
+              turboSpin={settings.turboSpin}
+              reducedMotion={settings.reducedMotion}
+              batterySaver={settings.batterySaver}
+              onTapBoard={() => {
+                if (isSpinning) boardRef.current?.skipAnimation();
+              }}
+            />
           </div>
         </main>
 
-        {/* Right Side Control Column on Landscape / Bottom Stack on Portrait */}
-        <div className="flex flex-col gap-1.5 shrink-0 landscape:h-full landscape:justify-center landscape:gap-3 landscape:py-1">
+        {/* 4. Free Spins / Feature Strip, 5. Main Controls & SPIN, 6. Credit / Bet / Win */}
+        <div className="flex flex-col gap-1.5 px-1 shrink-0 landscape:h-full landscape:justify-center landscape:gap-3 landscape:px-0 landscape:py-1">
           <div className="hidden landscape:block">{headerBlock}</div>
           {featureBlock}
           {mainControlsBlock}
@@ -942,89 +1193,96 @@ export default function App() {
         </div>
       </div>
 
+      <OfflineIndicator />
+
       {toastMsg && (
-        <div className="pointer-events-none fixed top-12 z-40 rounded-full bg-[#1a0433]/92 border border-[#ffd866]/70 px-4 py-1.5 text-[11.5px] font-extrabold text-[#ffe48a] shadow-xl animate-win-pop-in">
+        <div className="pointer-events-none fixed top-12 z-40 rounded-full bg-[#fffdf9]/95 border-2 border-[#ff98c8] px-4 py-1.5 text-[11.5px] font-extrabold text-[#7d1850] shadow-[0_6px_18px_rgba(168,48,108,0.28)] animate-win-pop-in">
           {toastMsg}
         </div>
       )}
 
-      {/* Modals */}
-      {activeModal === 'BUY' && (
-        <BuyFeatureModal
-          betConfig={betConfig}
-          credits={credits}
-          onConfirm={handleConfirmBuyFeature}
-          onClose={() => setActiveModal('NONE')}
-        />
-      )}
-      {activeModal === 'AUTOPLAY' && (
-        <AutoplayModal
-          initial={autoplay}
-          onStart={handleStartAutoplay}
-          onClose={() => setActiveModal('NONE')}
-        />
-      )}
-      {activeModal === 'BET' && (
-        <BetModal
-          betConfig={betConfig}
-          locked={betLocked}
-          onChange={(next) => setBetConfig(controller.setBetConfig(next))}
-          onMaxBet={() => setBetConfig(controller.setMaxBet())}
-          onClose={() => setActiveModal('NONE')}
-        />
-      )}
-      {activeModal === 'SETTINGS' && (
-        <SettingsModal
-          settings={settings}
-          totalBet={effectiveBet}
-          betLocked={betLocked}
-          onUpdate={handleUpdateSettings}
-          onStepBet={handleStepBet}
-          onRefillCredits={() => {
-            setCredits(controller.refillDemoCredits());
-            flashToast('Demo credits reset to 100,000.00');
-          }}
-          onClose={() => setActiveModal('NONE')}
-        />
-      )}
-      {activeModal === 'INFO' && (
-        <InfoModal
-          betConfig={betConfig}
-          stats={controller.getStats()}
-          history={controller.getHistory()}
-          onClose={() => setActiveModal('NONE')}
-        />
-      )}
+      {/* Code-Split Modals & Overlays */}
+      <Suspense fallback={null}>
+        {activeModal === 'BUY' && (
+          <BuyFeatureModal
+            betConfig={betConfig}
+            credits={credits}
+            onConfirm={handleConfirmBuyFeature}
+            onClose={() => setActiveModal('NONE')}
+          />
+        )}
+        {activeModal === 'AUTOPLAY' && (
+          <AutoplayModal
+            initial={autoplay}
+            onStart={handleStartAutoplay}
+            onClose={() => setActiveModal('NONE')}
+          />
+        )}
+        {activeModal === 'BET' && (
+          <BetModal
+            betConfig={betConfig}
+            locked={betLocked}
+            onChange={(next) => setBetConfig(controller.setBetConfig(next))}
+            onMaxBet={() => setBetConfig(controller.setMaxBet())}
+            onClose={() => setActiveModal('NONE')}
+          />
+        )}
+        {activeModal === 'SETTINGS' && (
+          <SettingsModal
+            settings={settings}
+            totalBet={effectiveBet}
+            betLocked={betLocked}
+            onUpdate={handleUpdateSettings}
+            onStepBet={handleStepBet}
+            onRefillCredits={() => {
+              setCredits(controller.refillDemoCredits());
+              flashToast('Demo balance reset to $100,000.00');
+            }}
+            onClose={() => setActiveModal('NONE')}
+          />
+        )}
+        {activeModal === 'INFO' && (
+          <InfoModal
+            betConfig={betConfig}
+            stats={controller.getStats()}
+            history={controller.getHistory()}
+            highlights={controller.getHighlights()}
+            onClose={() => setActiveModal('NONE')}
+          />
+        )}
 
-      {/* Full-Screen Transitions & Celebrations */}
-      <LollipopWipeOverlay visible={wipeVisible} />
-      {cinematic.visible && (
-        <CinematicBonusOverlay
-          requestId={cinematic.requestId}
-          kind={cinematic.kind}
-          spinsAwarded={cinematic.spinsAwarded}
-          origins={cinematic.origins}
-          reducedMotion={settings.reducedMotion}
-          batterySaver={settings.batterySaver}
-          onSwitchWorld={() => cinematicCallbacksRef.current?.onSwitchWorld()}
-          onComplete={() => cinematicCallbacksRef.current?.onComplete()}
-        />
-      )}
-      {bonusOutro.visible && (
-        <BonusOutroOverlay
-          totalWin={bonusOutro.totalWin}
-          totalSpins={bonusOutro.totalSpins}
-          onContinue={dismissOverlay}
-        />
-      )}
-      {celebration.visible && (
-        <WinCelebrationOverlay
-          tier={celebration.tier}
-          amount={celebration.amount}
-          reducedMotion={settings.reducedMotion}
-          onDismiss={dismissOverlay}
-        />
-      )}
+        {/* Full-Screen Transitions & Celebrations */}
+        {wipeVisible && <LollipopWipeOverlay visible />}
+        {cinematic.visible && (
+          <CinematicBonusOverlay
+            requestId={cinematic.requestId}
+            kind={cinematic.kind}
+            spinsAwarded={cinematic.spinsAwarded}
+            origins={cinematic.origins}
+            reducedMotion={settings.reducedMotion}
+            batterySaver={settings.batterySaver}
+            onSwitchWorld={() => cinematicCallbacksRef.current?.onSwitchWorld()}
+            onComplete={() => cinematicCallbacksRef.current?.onComplete()}
+          />
+        )}
+        {bonusOutro.visible && (
+          <BonusOutroOverlay
+            totalWin={bonusOutro.totalWin}
+            totalSpins={bonusOutro.totalSpins}
+            onContinue={dismissOverlay}
+          />
+        )}
+        {celebration.visible && (
+          <WinCelebrationOverlay
+            tier={celebration.tier}
+            amount={celebration.amount}
+            baseBet={celebration.baseBet}
+            autoSkipFast={celebration.autoSkipFast}
+            reducedMotion={settings.reducedMotion}
+            onDismiss={dismissOverlay}
+          />
+        )}
+      </Suspense>
 
       {showSplash && (
         <SplashIntro

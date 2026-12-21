@@ -17,7 +17,7 @@ import {
 } from '../../candy/SymbolRegistry';
 import { formatCredits } from '../../candy/BetManager';
 import { candyAudio } from '../../candy/AudioManager';
-import { EngineState, perfManager } from '../../candy/PerformanceManager';
+import { detectDeviceProfile, EngineState, perfManager } from '../../candy/PerformanceManager';
 
 import { ScatterOrigin } from '../../candy/BonusCinematicManager';
 
@@ -25,8 +25,9 @@ export interface TumbleBoardHandle {
   playSpinSequence: (
     result: SpinSequenceResult,
     callbacks: {
-      onStepWin: (stepWin: number, cumulative: number, clusters: WinningCluster[]) => void;
-      onMultiplierAdd: (runningSum: number, bombValue: number) => void;
+      onStepWin: (stepWin: number, cumulative: number, clusters: WinningCluster[], tumbleStep?: number) => void;
+      onMultiplierBombLand?: (bombValue: number, col: number) => void;
+      onMultiplierAdd: (runningSum: number, bombValue: number, bombIndex: number, totalBombs: number) => void;
       onFinalMultipliedWin: (baseWin: number, multSum: number, finalWin: number) => void;
       onSequenceComplete: () => void;
     },
@@ -84,6 +85,7 @@ interface FloatingPopup {
   y: number;
   vy: number;
   text: string;
+  subtext: string;
   color: string;
   alpha: number;
   life: number;
@@ -108,7 +110,14 @@ type AnimState =
   | { kind: 'HIGHLIGHTING'; stepIndex: number; startTime: number }
   | { kind: 'POPPING'; stepIndex: number; startTime: number }
   | { kind: 'FALLING'; stepIndex: number; startTime: number }
-  | { kind: 'MULT_FLY'; startTime: number; nextBombIdx: number; runningSum: number; bombs: ActiveBomb[] }
+  | {
+      kind: 'MULT_FLY';
+      phaseStart: number;
+      bombIdx: number;
+      phaseStep: 'HIGHLIGHT' | 'HOLD';
+      runningSum: number;
+      bombs: ActiveBomb[];
+    }
   | { kind: 'SETTLE_PAUSE'; startTime: number; duration: number };
 
 const MAX_PARTICLES = 120;
@@ -183,31 +192,50 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
         y: 0,
         vy: -40,
         text: '',
+        subtext: '',
         color: '#ffe066',
         alpha: 0,
         life: 0,
-        maxLife: 0.9,
+        maxLife: 1.08,
         scale: 1,
       })),
     );
 
     const flyOrbsRef = useRef<FlyingMultiplierOrb[]>([]);
+    const activeBombIdRef = useRef<number | null>(null);
     const animRef = useRef<AnimState>({ kind: 'IDLE' });
     const sequenceRef = useRef<SpinSequenceResult | null>(null);
     const callbacksRef = useRef<{
-      onStepWin: (stepWin: number, cumulative: number, clusters: WinningCluster[]) => void;
-      onMultiplierAdd: (runningSum: number, bombValue: number) => void;
+      onStepWin: (stepWin: number, cumulative: number, clusters: WinningCluster[], tumbleStep?: number) => void;
+      onMultiplierBombLand?: (bombValue: number, col: number) => void;
+      onMultiplierAdd: (runningSum: number, bombValue: number, bombIndex: number, totalBombs: number) => void;
       onFinalMultipliedWin: (baseWin: number, multSum: number, finalWin: number) => void;
       onSequenceComplete: () => void;
     } | null>(null);
     const colSoundPlayedRef = useRef<boolean[]>(Array(GRID_COLS).fill(false));
+    const landedBombIdsRef = useRef<Set<number>>(new Set());
+    const teaseStartColRef = useRef<number | null>(null);
+    const teaseSoundPlayedRef = useRef<boolean[]>(Array(GRID_COLS).fill(false));
     const x1000FanfarePlayedRef = useRef<boolean>(false);
+    const fourScatterLockPlayedRef = useRef<boolean>(false);
     const hideScattersRef = useRef<boolean>(false);
     const speedRef = useRef({ quickSpin, turboSpin, reducedMotion, batterySaver });
     const modeRef = useRef(mode);
     const sizeRef = useRef({ width: 360, height: 300, dpr: 1 });
     const rafRef = useRef<number | null>(null);
     const lastFrameRef = useRef<number>(0);
+    const deviceProfileRef = useRef(detectDeviceProfile());
+    const colLandedRef = useRef<boolean[]>(Array(GRID_COLS).fill(true));
+    const scatterScratchRef = useRef<RenderSprite[]>([]);
+    const gradCacheRef = useRef<{
+      width: number;
+      height: number;
+      mode: GameMode;
+      bgGrad: CanvasGradient;
+      sheenGrad: CanvasGradient;
+    } | null>(null);
+    const lastIdleDrawRef = useRef<number>(0);
+    const staticDirtyRef = useRef<boolean>(true);
 
     speedRef.current = { quickSpin, turboSpin, reducedMotion, batterySaver };
     modeRef.current = mode;
@@ -224,6 +252,7 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
           img.onload = () => {
             loadedCount++;
             perfManager.setLoadedAssets(loadedCount);
+            staticDirtyRef.current = true;
             if (typeof img.decode === 'function') {
               img.decode().catch(() => {});
             }
@@ -247,11 +276,13 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
       const updateSize = () => {
         const rect = canvas.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        const maxDpr = speedRef.current.batterySaver ? 1.5 : 2;
+        const maxDpr = speedRef.current.batterySaver ? 1.25 : deviceProfileRef.current.maxDpr;
         const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
         sizeRef.current = { width: rect.width, height: rect.height, dpr };
         canvas.width = Math.round(rect.width * dpr);
         canvas.height = Math.round(rect.height * dpr);
+        gradCacheRef.current = null;
+        staticDirtyRef.current = true;
       };
       updateSize();
       const ro = new ResizeObserver(updateSize);
@@ -307,7 +338,11 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
       const cellH = height / GRID_ROWS;
       const cx = (col + 0.5) * cellW;
       const cy = (row + 0.5) * cellH;
-      const maxCount = speedRef.current.batterySaver ? Math.ceil(count * 0.5) : count;
+      const saverScale = speedRef.current.batterySaver ? 0.5 : 1;
+      const maxCount = Math.max(
+        3,
+        Math.ceil(count * saverScale * deviceProfileRef.current.particleScale),
+      );
 
       allocParticle({
         x: cx,
@@ -340,7 +375,13 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
       }
     };
 
-    const spawnPopup = (centerCol: number, centerRow: number, text: string, color = '#ffe878') => {
+    const spawnPopup = (
+      centerCol: number,
+      centerRow: number,
+      text: string,
+      color = '#ffe878',
+      subtext = '',
+    ) => {
       const pool = popupPoolRef.current;
       const { width, height } = sizeRef.current;
       const cellW = width / GRID_COLS;
@@ -349,15 +390,16 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
         if (!pool[i].active) {
           const p = pool[i];
           p.active = true;
-          p.x = Math.max(44, Math.min(width - 44, (centerCol + 0.5) * cellW));
-          p.y = Math.max(22, (centerRow + 0.5) * cellH);
-          p.vy = -38;
+          p.x = Math.max(52, Math.min(width - 52, (centerCol + 0.5) * cellW));
+          p.y = Math.max(30, (centerRow + 0.5) * cellH);
+          p.vy = -42;
           p.text = text;
+          p.subtext = subtext;
           p.color = color;
           p.alpha = 1;
           p.life = 0;
-          p.maxLife = 0.88;
-          p.scale = 0.6;
+          p.maxLife = 1.12;
+          p.scale = 0.55;
           return;
         }
       }
@@ -367,6 +409,10 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
       for (const p of particlePoolRef.current) p.active = false;
       for (const pop of popupPoolRef.current) pop.active = false;
       flyOrbsRef.current = [];
+      activeBombIdRef.current = null;
+      landedBombIdsRef.current.clear();
+      fourScatterLockPlayedRef.current = false;
+      teaseStartColRef.current = null;
     };
 
     const finishSequenceImmediately = () => {
@@ -391,7 +437,7 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
         );
       } else if (seq.steps.length > 0) {
         const last = seq.steps[seq.steps.length - 1];
-        cb.onStepWin(0, last.cumulativeWinAfterStep, []);
+        cb.onStepWin(0, last.cumulativeWinAfterStep, [], seq.steps.length);
       }
       cb.onSequenceComplete();
     };
@@ -402,10 +448,12 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
         hideScattersRef.current = false;
         clearPools();
         animRef.current = { kind: 'IDLE' };
+        staticDirtyRef.current = true;
         perfManager.setActiveAnimations(0);
       },
       setHideScatters(hidden: boolean) {
         hideScattersRef.current = hidden;
+        staticDirtyRef.current = true;
       },
       getScatterScreenRects(): ScatterOrigin[] {
         const canvas = canvasRef.current;
@@ -414,18 +462,34 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
         if (rect.width <= 0 || rect.height <= 0) return [];
         const cellW = rect.width / GRID_COLS;
         const cellH = rect.height / GRID_ROWS;
-        const baseSize = Math.min(cellW, cellH) * SYMBOL_REGISTRY[CandySymbol.SCATTER].renderScale;
+        const scatterSprites = spritesRef.current.filter(
+          (sp) => sp.cell.symbol === CandySymbol.SCATTER,
+        );
         const list: ScatterOrigin[] = [];
-        for (const sp of spritesRef.current) {
-          if (sp.cell.symbol === CandySymbol.SCATTER) {
-            list.push({
-              col: sp.col,
-              row: Math.round(sp.targetRowY),
-              x: rect.left + (sp.col + 0.5) * cellW,
-              y: rect.top + (sp.targetRowY + 0.5) * cellH,
-              size: baseSize,
-            });
-          }
+        for (const sp of scatterSprites) {
+          const hasCloseNeighbor = scatterSprites.some(
+            (other) =>
+              other.id !== sp.id &&
+              Math.abs(other.col - sp.col) <= 1 &&
+              Math.abs(other.targetRowY - sp.targetRowY) <= 1,
+          );
+          const scatterScaleBoost = hasCloseNeighbor ? 0.88 : 1.08;
+          const size =
+            Math.min(cellW, cellH) *
+            SYMBOL_REGISTRY[CandySymbol.SCATTER].renderScale *
+            scatterScaleBoost;
+          const maxHalf = size * 0.5 + 2;
+          const rawX = (sp.col + 0.5) * cellW;
+          const rawY = (sp.targetRowY + 0.5) * cellH;
+          const clampedX = Math.max(maxHalf, Math.min(rect.width - maxHalf, rawX));
+          const clampedY = Math.max(maxHalf, Math.min(rect.height - maxHalf, rawY));
+          list.push({
+            col: sp.col,
+            row: Math.round(sp.targetRowY),
+            x: rect.left + clampedX,
+            y: rect.top + clampedY,
+            size,
+          });
         }
         return list;
       },
@@ -440,7 +504,27 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
         clearPools();
         hideScattersRef.current = false;
         colSoundPlayedRef.current = Array(GRID_COLS).fill(false);
+        teaseSoundPlayedRef.current = Array(GRID_COLS).fill(false);
         x1000FanfarePlayedRef.current = false;
+
+        // Detect Scatter tease threshold (3 Scatters in Base, 2 in Free Spins retrigger)
+        const neededScatters = result.mode === GameMode.FREE_SPINS ? 2 : 3;
+        let scattersSeen = 0;
+        let teaseStartCol: number | null = null;
+        if (!speedRef.current.turboSpin && !speedRef.current.reducedMotion) {
+          for (let c = 0; c < GRID_COLS - 1; c++) {
+            for (let r = 0; r < GRID_ROWS; r++) {
+              if (result.initialGrid[c][r]?.symbol === CandySymbol.SCATTER) {
+                scattersSeen++;
+              }
+            }
+            if (scattersSeen >= neededScatters) {
+              teaseStartCol = c + 1;
+              break;
+            }
+          }
+        }
+        teaseStartColRef.current = teaseStartCol;
 
         const now = performance.now();
         const scale = getTimingScale();
@@ -449,10 +533,15 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
 
         const nextSprites: RenderSprite[] = [];
         for (let col = 0; col < GRID_COLS; col++) {
+          const isTeaseCol = teaseStartCol !== null && col >= teaseStartCol;
+          const teaseIdx = isTeaseCol ? col - teaseStartCol! : 0;
+          const extraDelay = isTeaseCol ? (teaseIdx + 1) * 320 * scale : 0;
+          const colDur = isTeaseCol ? dropDuration * 1.92 : dropDuration;
+
           for (let row = 0; row < GRID_ROWS; row++) {
             const cell = result.initialGrid[col][row];
             if (!cell) continue;
-            const rowDelay = (GRID_ROWS - 1 - row) * 16 * scale;
+            const rowDelay = (GRID_ROWS - 1 - row) * (isTeaseCol ? 28 : 16) * scale;
             const startY = row - GRID_ROWS - 1.25;
             nextSprites.push({
               id: cell.id,
@@ -460,8 +549,8 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
               rowY: startY,
               startRowY: startY,
               targetRowY: row,
-              startTime: now + col * colStagger + rowDelay,
-              duration: dropDuration,
+              startTime: now + col * colStagger + rowDelay + extraDelay,
+              duration: colDur,
               cell,
               scale: 1,
               alpha: 1,
@@ -506,10 +595,43 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
           const seq = sequenceRef.current;
           const cb = callbacksRef.current;
 
+          if (anim.kind === 'IDLE') {
+            let hasActiveFx = flyOrbsRef.current.length > 0;
+            if (!hasActiveFx) {
+              const pCheck = particlePoolRef.current;
+              for (let i = 0; i < pCheck.length; i++) {
+                if (pCheck[i].active) { hasActiveFx = true; break; }
+              }
+            }
+            if (!hasActiveFx) {
+              const popCheck = popupPoolRef.current;
+              for (let i = 0; i < popCheck.length; i++) {
+                if (popCheck[i].active) { hasActiveFx = true; break; }
+              }
+            }
+            if (!hasActiveFx) {
+              if (speedRef.current.reducedMotion && !staticDirtyRef.current) {
+                rafRef.current = requestAnimationFrame(stepFrame);
+                return;
+              }
+              const idleMinMs =
+                speedRef.current.batterySaver || deviceProfileRef.current.isLowEnd ? 50 : 32;
+              if (!staticDirtyRef.current && now - lastIdleDrawRef.current < idleMinMs) {
+                rafRef.current = requestAnimationFrame(stepFrame);
+                return;
+              }
+              lastIdleDrawRef.current = now;
+              staticDirtyRef.current = false;
+            }
+          } else {
+            staticDirtyRef.current = true;
+          }
+
           // ─── STATE MACHINE UPDATE ────────────────────────────────
           if (anim.kind === 'DROPPING' && seq && cb) {
             let allLanded = true;
-            const colLanded = Array(GRID_COLS).fill(true);
+            const colLanded = colLandedRef.current;
+            for (let c = 0; c < GRID_COLS; c++) colLanded[c] = true;
 
             for (const s of spritesRef.current) {
               const elapsed = now - s.startTime;
@@ -551,18 +673,56 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
                   spawnPopup(colX1000.col, colX1000.targetRowY, 'LEGENDARY X1000!', '#fff07c');
                 } else if (colHasScatter) {
                   const seen = spritesRef.current.filter(
-                    (sp) => sp.col <= col && sp.cell.symbol === CandySymbol.SCATTER,
+                    (sp) => sp.col <= col && colLanded[sp.col] && sp.cell.symbol === CandySymbol.SCATTER,
                   ).length;
-                  candyAudio.playScatterLand(seen);
+                  if (seen >= 4 && !fourScatterLockPlayedRef.current) {
+                    fourScatterLockPlayedRef.current = true;
+                    candyAudio.playFourScatterLockSequence(seen);
+                    for (const sp of spritesRef.current) {
+                      if (sp.col === col && sp.cell.symbol === CandySymbol.SCATTER) {
+                        spawnBurstParticles(sp.col, sp.targetRowY, '#ff8ed0', 14);
+                      }
+                    }
+                  } else {
+                    candyAudio.playScatterLand(seen);
+                  }
                 } else if (colBomb) {
                   candyAudio.playMultiplierLand(colBomb.cell.multiplierValue ?? 2);
                 } else {
                   candyAudio.playColumnDrop(col);
                 }
+                // Notify the tumble multiplier box once for each newly landed bomb in this column
+                for (const sp of spritesRef.current) {
+                  if (
+                    sp.col === col &&
+                    sp.cell.symbol === CandySymbol.MULTIPLIER &&
+                    sp.cell.multiplierValue &&
+                    !landedBombIdsRef.current.has(sp.id)
+                  ) {
+                    landedBombIdsRef.current.add(sp.id);
+                    cb?.onMultiplierBombLand?.(sp.cell.multiplierValue, col);
+                  }
+                }
+              }
+            }
+
+            // Trigger anticipation chime when each Scatter tease column begins descending
+            if (teaseStartColRef.current !== null) {
+              for (let col = teaseStartColRef.current; col < GRID_COLS; col++) {
+                if (
+                  !colLanded[col] &&
+                  !teaseSoundPlayedRef.current[col] &&
+                  (col === 0 || colLanded[col - 1])
+                ) {
+                  teaseSoundPlayedRef.current[col] = true;
+                  candyAudio.playScatterTeasePulse(col);
+                  break;
+                }
               }
             }
 
             if (allLanded) {
+              teaseStartColRef.current = null;
               if (seq.steps.length > 0) {
                 perfManager.transitionTo(EngineState.CHECKING_WIN);
                 animRef.current = { kind: 'HIGHLIGHTING', stepIndex: 0, startTime: now };
@@ -599,7 +759,7 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
 
             if (t >= 1) {
               candyAudio.playClusterPop(anim.stepIndex);
-              cb.onStepWin(step.stepWin, step.cumulativeWinAfterStep, step.winningClusters);
+              cb.onStepWin(step.stepWin, step.cumulativeWinAfterStep, step.winningClusters, anim.stepIndex + 1);
 
               for (const cluster of step.winningClusters) {
                 spawnPopup(
@@ -607,6 +767,7 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
                   cluster.centerRow,
                   `+${formatCredits(cluster.payout)}`,
                   '#ffe878',
+                  `${cluster.count}× ${SYMBOL_REGISTRY[cluster.symbol].name.toUpperCase()}`,
                 );
               }
               for (const wc of step.winningCells) {
@@ -672,7 +833,31 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
               const t = Math.min(1, elapsed / Math.max(1, s.duration));
               s.rowY = s.startRowY + (s.targetRowY - s.startRowY) * easeOutBounceSoft(t);
               if (t < 1) allLanded = false;
-              else s.rowY = s.targetRowY;
+              else {
+                s.rowY = s.targetRowY;
+                if (
+                  s.cell.symbol === CandySymbol.MULTIPLIER &&
+                  s.cell.multiplierValue &&
+                  !landedBombIdsRef.current.has(s.id)
+                ) {
+                  landedBombIdsRef.current.add(s.id);
+                  candyAudio.playMultiplierLand(s.cell.multiplierValue);
+                  cb?.onMultiplierBombLand?.(s.cell.multiplierValue, s.col);
+                }
+                if (
+                  s.cell.symbol === CandySymbol.SCATTER &&
+                  !fourScatterLockPlayedRef.current
+                ) {
+                  const landedScatters = spritesRef.current.filter(
+                    (sp) => sp.cell.symbol === CandySymbol.SCATTER && Math.abs(sp.rowY - sp.targetRowY) < 0.02,
+                  ).length;
+                  if (landedScatters >= 4) {
+                    fourScatterLockPlayedRef.current = true;
+                    candyAudio.playFourScatterLockSequence(landedScatters);
+                    spawnBurstParticles(s.col, s.targetRowY, '#ff8ed0', 14);
+                  }
+                }
+              }
             }
 
             if (allLanded) {
@@ -683,70 +868,84 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
                 animRef.current = { kind: 'HIGHLIGHTING', stepIndex: nextStepIdx, startTime: now };
               } else if (seq.baseTumbleWin > 0 && seq.activeBombs.length > 0) {
                 perfManager.transitionTo(EngineState.COLLECTING_MULTIPLIERS);
+                activeBombIdRef.current = null;
+                // Strictly deduplicate unique bomb IDs so a bomb can never be counted twice
+                const seenBombIds = new Set<number>();
+                const uniqueBombs: ActiveBomb[] = [];
+                for (const b of seq.activeBombs) {
+                  if (seenBombIds.has(b.id)) continue;
+                  seenBombIds.add(b.id);
+                  uniqueBombs.push(b);
+                }
                 animRef.current = {
                   kind: 'MULT_FLY',
-                  startTime: now,
-                  nextBombIdx: 0,
+                  phaseStart: now,
+                  bombIdx: 0,
+                  phaseStep: 'HIGHLIGHT',
                   runningSum: 0,
-                  bombs: [...seq.activeBombs],
+                  bombs: uniqueBombs,
                 };
               } else {
                 animRef.current = { kind: 'SETTLE_PAUSE', startTime: now, duration: 220 * scale };
               }
             }
           } else if (anim.kind === 'MULT_FLY' && seq && cb) {
-            const launchInterval = 290 * scale;
-            const elapsed = now - anim.startTime;
+            const elapsed = now - anim.phaseStart;
+            const speedMul = speedRef.current.reducedMotion
+              ? 0.28
+              : speedRef.current.turboSpin
+                ? 0.55
+                : speedRef.current.quickSpin
+                  ? 0.78
+                  : 1;
+            // Balanced medium speed: ~350ms first bomb, ~500ms updated accumulated total, ~450ms transition, ~700ms final result (~2.95s for 3 bombs)
+            const highlightDur = Math.round((anim.bombIdx === 0 ? 350 : 500) * speedMul);
+            const transitionDur = Math.round((anim.bombIdx < anim.bombs.length - 1 ? 450 : 500) * speedMul);
+            const finalResultHoldMs = Math.round(700 * speedMul);
 
-            if (anim.nextBombIdx < anim.bombs.length && elapsed >= anim.nextBombIdx * launchInterval) {
-              const bomb = anim.bombs[anim.nextBombIdx];
-              const isLegendary = bomb.value === 1000;
-              flyOrbsRef.current.push({
-                startX: (bomb.col + 0.5) * cellW,
-                startY: (bomb.row + 0.5) * cellH,
-                targetX: width * 0.5,
-                targetY: -10,
-                value: bomb.value,
-                progress: 0,
-                duration: (isLegendary ? 0.56 : 0.4) * scale,
-                arrived: false,
-              });
-              spawnBurstParticles(
-                bomb.col,
-                bomb.row,
-                isLegendary ? '#fff07c' : '#ffd84d',
-                isLegendary ? 26 : 12,
-              );
-              if (isLegendary) {
-                candyAudio.playX1000Fanfare();
-                spawnPopup(bomb.col, bomb.row, 'X1000!', '#fff59d');
-              } else {
-                candyAudio.playMultiplierBlast(bomb.value);
-              }
-              anim.nextBombIdx++;
-            }
-
-            let allArrived = anim.nextBombIdx >= anim.bombs.length;
-            for (const orb of flyOrbsRef.current) {
-              if (orb.arrived) continue;
-              orb.progress = Math.min(1, orb.progress + dt / Math.max(0.12, orb.duration));
-              if (orb.progress >= 1) {
-                orb.arrived = true;
-                anim.runningSum += orb.value;
-                cb.onMultiplierAdd(anim.runningSum, orb.value);
-                spawnPopup(2.5, 0.3, `+${orb.value}x`, '#ffe66d');
-              } else {
-                allArrived = false;
-              }
-            }
-
-            if (allArrived && flyOrbsRef.current.every((o) => o.arrived)) {
+            const bomb = anim.bombs[anim.bombIdx];
+            if (!bomb) {
+              activeBombIdRef.current = null;
               cb.onFinalMultipliedWin(
                 seq.baseTumbleWin,
                 seq.totalMultiplierSum,
                 Math.max(0, seq.finalWin - seq.scatterWin),
               );
-              animRef.current = { kind: 'SETTLE_PAUSE', startTime: now, duration: 520 * scale };
+              animRef.current = {
+                kind: 'SETTLE_PAUSE',
+                startTime: now,
+                duration: finalResultHoldMs,
+              };
+            } else if (anim.phaseStep === 'HIGHLIGHT') {
+              if (activeBombIdRef.current !== bomb.id) {
+                activeBombIdRef.current = bomb.id;
+                const isLegendary = bomb.value === 1000;
+                spawnBurstParticles(
+                  bomb.col,
+                  bomb.row,
+                  isLegendary ? '#fff07c' : '#ffd84d',
+                  isLegendary ? 20 : 10,
+                );
+                if (isLegendary) {
+                  candyAudio.playX1000Fanfare();
+                } else {
+                  candyAudio.playMultiplierBlast(bomb.value);
+                }
+                anim.runningSum += bomb.value;
+                cb.onMultiplierAdd(anim.runningSum, bomb.value, anim.bombIdx, anim.bombs.length);
+              }
+              if (elapsed >= highlightDur) {
+                anim.phaseStep = 'HOLD';
+                anim.phaseStart = now;
+              }
+            } else {
+              // Brief transition to next multiplier (or final hold before showing final calculation)
+              if (elapsed >= transitionDur) {
+                activeBombIdRef.current = null;
+                anim.bombIdx++;
+                anim.phaseStep = 'HIGHLIGHT';
+                anim.phaseStart = now;
+              }
             }
           } else if (anim.kind === 'SETTLE_PAUSE' && seq && cb) {
             if (now - anim.startTime >= anim.duration) {
@@ -794,53 +993,134 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
             }
             const t = pop.life / pop.maxLife;
             pop.y += pop.vy * dt;
-            pop.vy *= 0.94;
-            pop.scale = t < 0.18 ? 0.6 + (t / 0.18) * 0.48 : 1.08 - Math.min(0.08, (t - 0.18) * 0.25);
-            pop.alpha = t > 0.62 ? 1 - (t - 0.62) / 0.38 : 1;
+            pop.vy *= 0.93;
+            // Elastic overshoot pop-in for crisp commercial slot juice
+            if (t < 0.16) {
+              pop.scale = 0.52 + (t / 0.16) * 0.68;
+            } else if (t < 0.28) {
+              pop.scale = 1.2 - ((t - 0.16) / 0.12) * 0.2;
+            } else {
+              pop.scale = 1.0;
+            }
+            pop.alpha = t > 0.68 ? 1 - (t - 0.68) / 0.32 : 1;
           }
 
           // ─── DRAW ────────────────────────────────────────────────
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.clearRect(0, 0, width, height);
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(0, 0, width, height, 9);
+          ctx.clip();
 
-          // Deep royal amethyst-glass board backing so every 3D glossy fruit pops cleanly!
-          const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-          if (modeRef.current === GameMode.FREE_SPINS) {
-            bgGrad.addColorStop(0, 'rgba(34, 6, 74, 0.86)');
-            bgGrad.addColorStop(0.5, 'rgba(54, 10, 96, 0.82)');
-            bgGrad.addColorStop(1, 'rgba(26, 4, 58, 0.88)');
-          } else {
-            bgGrad.addColorStop(0, 'rgba(26, 4, 54, 0.88)');
-            bgGrad.addColorStop(0.5, 'rgba(42, 8, 78, 0.84)');
-            bgGrad.addColorStop(1, 'rgba(22, 3, 46, 0.90)');
+          // Bright cream & soft pastel frosted grid backing (cached across frames)
+          const curMode = modeRef.current;
+          let gCache = gradCacheRef.current;
+          if (!gCache || gCache.width !== width || gCache.height !== height || gCache.mode !== curMode) {
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+            if (curMode === GameMode.FREE_SPINS) {
+              bgGrad.addColorStop(0, 'rgba(240, 249, 255, 0.92)');
+              bgGrad.addColorStop(0.5, 'rgba(249, 239, 255, 0.90)');
+              bgGrad.addColorStop(1, 'rgba(255, 243, 250, 0.92)');
+            } else {
+              bgGrad.addColorStop(0, 'rgba(255, 252, 247, 0.92)');
+              bgGrad.addColorStop(0.5, 'rgba(255, 241, 248, 0.90)');
+              bgGrad.addColorStop(1, 'rgba(248, 242, 255, 0.92)');
+            }
+            const sheenGrad = ctx.createLinearGradient(0, 0, 0, cellH * 0.65);
+            sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.58)');
+            sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            gCache = { width, height, mode: curMode, bgGrad, sheenGrad };
+            gradCacheRef.current = gCache;
           }
-          ctx.fillStyle = bgGrad;
+          ctx.fillStyle = gCache.bgGrad;
           ctx.fillRect(0, 0, width, height);
 
-          // Refined gold hairline grid separators
-          ctx.fillStyle = 'rgba(255, 214, 102, 0.14)';
+          // Subtle pastel checkerboard cell tinting for crisp 6x5 visual rhythm
+          const tileTint =
+            curMode === GameMode.FREE_SPINS
+              ? 'rgba(186, 224, 255, 0.22)'
+              : 'rgba(255, 212, 232, 0.20)';
+          ctx.fillStyle = tileTint;
+          for (let col = 0; col < GRID_COLS; col++) {
+            for (let row = 0; row < GRID_ROWS; row++) {
+              if ((col + row) % 2 === 1) {
+                ctx.fillRect(col * cellW, row * cellH, cellW, cellH);
+              }
+            }
+          }
+
+          // Subtle glossy top-inner cream sheen along grid top edge
+          ctx.fillStyle = gCache.sheenGrad;
+          ctx.fillRect(0, 0, width, cellH * 0.65);
+
+          // Soft pastel cell separators + delicate white highlight lines
+          const sepColor =
+            modeRef.current === GameMode.FREE_SPINS
+              ? 'rgba(156, 178, 230, 0.32)'
+              : 'rgba(232, 162, 198, 0.34)';
+          ctx.fillStyle = sepColor;
           for (let col = 1; col < GRID_COLS; col++) {
             ctx.fillRect(col * cellW - 0.5, 0, 1, height);
           }
-          ctx.fillStyle = 'rgba(255, 214, 102, 0.08)';
           for (let row = 1; row < GRID_ROWS; row++) {
             ctx.fillRect(0, row * cellH - 0.5, width, 1);
           }
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+          for (let col = 1; col < GRID_COLS; col++) {
+            ctx.fillRect(col * cellW + 0.5, 0, 1, height);
+          }
+          for (let row = 1; row < GRID_ROWS; row++) {
+            ctx.fillRect(0, row * cellH + 0.5, width, 1);
+          }
 
-          // Winning radial golden halos
+          // Scatter tease anticipation golden-pink shimmer rail on active suspense column
+          if (anim.kind === 'DROPPING' && teaseStartColRef.current !== null && !speedRef.current.reducedMotion) {
+            for (let col = teaseStartColRef.current; col < GRID_COLS; col++) {
+              const prevLanded = col === 0 || colSoundPlayedRef.current[col - 1];
+              const thisLanded = colSoundPlayedRef.current[col];
+              if (prevLanded && !thisLanded) {
+                const pulse = 0.55 + 0.45 * Math.sin(now * 0.015);
+                const rx = col * cellW;
+                const railGrad = ctx.createLinearGradient(rx, 0, rx, height);
+                railGrad.addColorStop(0, `rgba(255, 224, 102, ${0.42 * pulse})`);
+                railGrad.addColorStop(0.5, `rgba(255, 108, 188, ${0.32 * pulse})`);
+                railGrad.addColorStop(1, `rgba(255, 224, 102, ${0.42 * pulse})`);
+                ctx.fillStyle = railGrad;
+                ctx.fillRect(rx, 0, cellW, height);
+
+                ctx.strokeStyle = `rgba(255, 232, 118, ${0.85 * pulse})`;
+                ctx.lineWidth = 3;
+                ctx.strokeRect(rx + 1.5, 1.5, cellW - 3, height - 3);
+                break;
+              }
+            }
+          }
+
+          // Winning radial butter-gold & strawberry halos on cream backing
           for (const s of spritesRef.current) {
             if (!s.isWinning || s.popping) continue;
             const cx = (s.col + 0.5) * cellW;
             const cy = (s.rowY + 0.5) * cellH;
-            const radius = Math.max(cellW, cellH) * 0.54;
-            const halo = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius);
-            halo.addColorStop(0, `rgba(255, 244, 168, ${0.85 * s.glowIntensity})`);
-            halo.addColorStop(0.55, `rgba(232, 62, 188, ${0.42 * s.glowIntensity})`);
-            halo.addColorStop(1, 'rgba(232, 62, 188, 0)');
+            const radius = Math.max(cellW, cellH) * 0.56;
+            const halo = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius);
+            halo.addColorStop(0, `rgba(255, 240, 128, ${0.88 * s.glowIntensity})`);
+            halo.addColorStop(0.55, `rgba(255, 118, 192, ${0.46 * s.glowIntensity})`);
+            halo.addColorStop(1, 'rgba(255, 118, 192, 0)');
             ctx.fillStyle = halo;
             ctx.beginPath();
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
             ctx.fill();
+          }
+
+          // Count nearby Scatters using reusable scratch array (zero per-frame allocations)
+          const scatterPositions = scatterScratchRef.current;
+          scatterPositions.length = 0;
+          const allSprites = spritesRef.current;
+          for (let i = 0; i < allSprites.length; i++) {
+            if (allSprites[i].cell.symbol === CandySymbol.SCATTER) {
+              scatterPositions.push(allSprites[i]);
+            }
           }
 
           // Draw regular symbols underneath special Scatters & Multipliers
@@ -851,6 +1131,7 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
             let imgSrc = meta.asset;
             let isLegendary = false;
             const isBomb = s.cell.symbol === CandySymbol.MULTIPLIER && !!s.cell.multiplierValue;
+            const isScatter = s.cell.symbol === CandySymbol.SCATTER;
 
             if (isBomb && s.cell.multiplierValue) {
               const resolved = resolveMultiplierAsset(s.cell.multiplierValue);
@@ -861,44 +1142,104 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
             const img = imagesRef.current.get(imgSrc);
             const cx = (s.col + 0.5) * cellW;
             const cy = (s.rowY + 0.5) * cellH;
-            const baseSize = Math.min(cellW, cellH) * meta.renderScale * (isLegendary ? 1.08 : 1);
+
+            let scatterScaleBoost = 1;
+            if (isScatter) {
+              const hasCloseNeighbor = scatterPositions.some(
+                (other) =>
+                  other.id !== s.id &&
+                  Math.abs(other.col - s.col) <= 1 &&
+                  Math.abs(other.targetRowY - s.targetRowY) <= 1,
+              );
+              scatterScaleBoost = hasCloseNeighbor ? 0.88 : 1.08;
+            }
+
+            const baseSize =
+              Math.min(cellW, cellH) *
+              meta.renderScale *
+              scatterScaleBoost *
+              (isLegendary ? 1.06 : 1);
 
             let extraScale = 1;
             if (!speedRef.current.reducedMotion) {
               if (isLegendary) {
-                extraScale = 1 + Math.sin(now * 0.0085 + s.id) * 0.065;
+                extraScale = 1 + Math.sin(now * 0.0085 + s.id) * 0.055;
               } else if (isBomb) {
-                extraScale = 1 + Math.sin(now * 0.006 + s.id) * 0.038;
-              } else if (s.cell.symbol === CandySymbol.SCATTER) {
-                extraScale = 1 + Math.sin(now * 0.004 + s.id) * 0.028;
+                extraScale = 1 + Math.sin(now * 0.006 + s.id) * 0.032;
+              } else if (isScatter) {
+                extraScale = 1 + Math.sin(now * 0.0038 + s.id) * 0.025;
               }
             }
 
             const size = baseSize * s.scale * extraScale;
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.globalAlpha = s.dimmed ? s.alpha * 0.45 : s.alpha;
+            let drawX = cx;
+            let drawY = cy;
+            if (isScatter) {
+              // Clamp oversized spiral lollipop cleanly inside the grid border so neither swirl nor stick clips
+              const maxHalf = size * 0.5 + 2;
+              drawX = Math.max(maxHalf, Math.min(width - maxHalf, cx));
+              if (s.rowY >= -0.15) {
+                drawY = Math.max(maxHalf, Math.min(height - maxHalf, cy));
+              }
+            }
 
-            // Lightweight golden halo behind official multiplier bombs (legendary pulse for X1000)
+            ctx.save();
+            ctx.translate(drawX, drawY);
+            ctx.globalAlpha = s.dimmed ? s.alpha * 0.42 : s.alpha;
+
+            // Soft rosy-pink aura behind oversized Scatter Lollipops
+            if (isScatter && !speedRef.current.batterySaver) {
+              const lr = size * 0.54;
+              const laura = ctx.createRadialGradient(0, 0, lr * 0.12, 0, 0, lr);
+              laura.addColorStop(0, 'rgba(255, 255, 255, 0.7)');
+              laura.addColorStop(0.55, 'rgba(255, 130, 198, 0.28)');
+              laura.addColorStop(1, 'rgba(255, 130, 198, 0)');
+              ctx.fillStyle = laura;
+              ctx.beginPath();
+              ctx.arc(0, 0, lr, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            // Lightweight golden halo behind official multiplier bombs (strong highlight when actively being added to the Multiplier Box)
             if (isBomb && !speedRef.current.batterySaver) {
-              const pulse = speedRef.current.reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(now * (isLegendary ? 0.009 : 0.005) + s.id);
-              const r = size * (isLegendary ? 0.72 : 0.54);
+              const isCollectingNow = activeBombIdRef.current === s.id;
+              const pulse = speedRef.current.reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(now * (isLegendary || isCollectingNow ? 0.011 : 0.005) + s.id);
+              const r = size * (isCollectingNow ? 0.78 : isLegendary ? 0.66 : 0.54);
               const aura = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r);
-              if (isLegendary) {
-                aura.addColorStop(0, `rgba(255, 245, 160, ${0.72 * pulse})`);
-                aura.addColorStop(0.5, `rgba(255, 196, 20, ${0.4 * pulse})`);
+              if (isCollectingNow) {
+                aura.addColorStop(0, `rgba(255, 252, 180, ${0.95 * pulse})`);
+                aura.addColorStop(0.5, `rgba(255, 118, 198, ${0.6 * pulse})`);
+                aura.addColorStop(1, 'rgba(255, 180, 48, 0)');
+              } else if (isLegendary) {
+                aura.addColorStop(0, `rgba(255, 240, 128, ${0.72 * pulse})`);
+                aura.addColorStop(0.5, `rgba(255, 174, 0, ${0.36 * pulse})`);
                 aura.addColorStop(1, 'rgba(255, 168, 0, 0)');
               } else {
-                aura.addColorStop(0, `rgba(255, 232, 130, ${0.28 * pulse})`);
-                aura.addColorStop(1, 'rgba(255, 190, 60, 0)');
+                aura.addColorStop(0, `rgba(255, 224, 112, ${0.38 * pulse})`);
+                aura.addColorStop(1, 'rgba(255, 168, 60, 0)');
               }
               ctx.fillStyle = aura;
               ctx.beginPath();
               ctx.arc(0, 0, r, 0, Math.PI * 2);
               ctx.fill();
+              if (isCollectingNow) {
+                ctx.strokeStyle = 'rgba(255, 242, 148, 0.92)';
+                ctx.lineWidth = 3.5;
+                ctx.beginPath();
+                ctx.arc(0, 0, size * 0.54, 0, Math.PI * 2);
+                ctx.stroke();
+              }
             }
 
             if (img && img.complete && img.naturalWidth > 0) {
+              if (!speedRef.current.batterySaver && !deviceProfileRef.current.isLowEnd) {
+                ctx.shadowColor = isScatter
+                  ? 'rgba(154, 42, 102, 0.24)'
+                  : 'rgba(130, 52, 92, 0.18)';
+                ctx.shadowBlur = isScatter ? 6 : 4;
+                ctx.shadowOffsetX = 0;
+                ctx.shadowOffsetY = isScatter ? 3 : 2;
+              }
               ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
             } else {
               ctx.fillStyle = meta.accentColor;
@@ -934,7 +1275,7 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
             const glowR = isLeg ? 34 : 24;
             const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
             glow.addColorStop(0, '#ffffff');
-            glow.addColorStop(0.45, isLeg ? '#ffe959' : '#ffdf4d');
+            glow.addColorStop(0.45, isLeg ? '#ffe44d' : '#ff9ad5');
             glow.addColorStop(1, isLeg ? 'rgba(255, 168, 0, 0)' : 'rgba(255, 76, 180, 0)');
             ctx.fillStyle = glow;
             ctx.beginPath();
@@ -943,10 +1284,10 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
             ctx.font = `700 ${Math.round(Math.max(16, cellW * (isLeg ? 0.4 : 0.34)))}px Fredoka, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.lineWidth = 4;
-            ctx.strokeStyle = isLeg ? '#6b2900' : '#3b043e';
+            ctx.lineWidth = 4.5;
+            ctx.strokeStyle = isLeg ? '#7d2f00' : '#851650';
             ctx.strokeText(`${orb.value}x`, 0, 0);
-            ctx.fillStyle = isLeg ? '#fff9c4' : '#fff59d';
+            ctx.fillStyle = isLeg ? '#fff59d' : '#ffe45e';
             ctx.fillText(`${orb.value}x`, 0, 0);
             ctx.restore();
           }
@@ -984,7 +1325,7 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
             ctx.restore();
           }
 
-          // Draw pooled popups
+          // Draw pooled floating payout popups with candy-gold gradient, glow halo, and optional count badge
           for (let i = 0; i < popPool.length; i++) {
             const pop = popPool[i];
             if (!pop.active) continue;
@@ -992,18 +1333,50 @@ export const TumbleBoardCanvas = forwardRef<TumbleBoardHandle, TumbleBoardCanvas
             ctx.globalAlpha = Math.max(0, pop.alpha);
             ctx.translate(pop.x, pop.y);
             ctx.scale(pop.scale, pop.scale);
-            const fs = Math.max(16, Math.round(cellW * 0.32));
+
+            const fs = Math.max(17, Math.round(cellW * 0.34));
+            const glowR = fs * 1.9;
+            if (!speedRef.current.batterySaver) {
+              const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
+              halo.addColorStop(0, 'rgba(255, 240, 148, 0.52)');
+              halo.addColorStop(0.55, 'rgba(255, 92, 178, 0.24)');
+              halo.addColorStop(1, 'rgba(255, 92, 178, 0)');
+              ctx.fillStyle = halo;
+              ctx.beginPath();
+              ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            if (pop.subtext) {
+              const sfs = Math.max(9, Math.round(fs * 0.44));
+              ctx.font = `800 ${sfs}px Nunito, sans-serif`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.lineJoin = 'round';
+              ctx.lineWidth = 3.5;
+              ctx.strokeStyle = 'rgba(116, 16, 66, 0.92)';
+              ctx.strokeText(pop.subtext, 0, -fs * 0.72);
+              ctx.fillStyle = '#fff5fb';
+              ctx.fillText(pop.subtext, 0, -fs * 0.72);
+            }
+
             ctx.font = `700 ${fs}px Fredoka, Nunito, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.lineJoin = 'round';
-            ctx.lineWidth = 5;
-            ctx.strokeStyle = 'rgba(42, 0, 56, 0.94)';
+            ctx.lineWidth = 5.5;
+            ctx.strokeStyle = 'rgba(128, 18, 72, 0.96)';
             ctx.strokeText(pop.text, 0, 0);
-            ctx.fillStyle = pop.color;
+
+            const txtGrad = ctx.createLinearGradient(0, -fs * 0.55, 0, fs * 0.55);
+            txtGrad.addColorStop(0, '#ffffff');
+            txtGrad.addColorStop(0.45, '#fff176');
+            txtGrad.addColorStop(1, '#ffb300');
+            ctx.fillStyle = txtGrad;
             ctx.fillText(pop.text, 0, 0);
             ctx.restore();
           }
+          ctx.restore();
         } catch (err) {
           // Safe anti-freeze recovery if an unexpected rendering error occurs
           perfManager.recordError(err);

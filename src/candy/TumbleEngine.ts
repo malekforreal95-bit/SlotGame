@@ -66,6 +66,17 @@ export function classifyWinTier(winAmount: number, baseBet: number): WinTier {
   return WinTier.NONE;
 }
 
+export type WinCelebrationLabel = 'BIG WIN' | 'MEGA WIN' | 'EPIC WIN' | 'SUPER MEGA WIN';
+
+export function classifyCelebrationLabel(winAmount: number, baseBet: number): WinCelebrationLabel {
+  if (baseBet <= 0 || winAmount <= 0) return 'BIG WIN';
+  const ratio = winAmount / baseBet;
+  if (ratio >= 100) return 'SUPER MEGA WIN';
+  if (ratio >= 50) return 'EPIC WIN';
+  if (ratio >= 30) return 'MEGA WIN';
+  return 'BIG WIN';
+}
+
 export interface ResolveSpinParams {
   spinId: string;
   mode: GameMode;

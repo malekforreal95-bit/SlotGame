@@ -113,8 +113,10 @@ export class CreditWallet {
 }
 
 export function formatCredits(amount: number): string {
-  return amount.toLocaleString('en-US', {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const sign = safe < 0 ? '-' : '';
+  return `${sign}$${Math.abs(safe).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  });
+  })}`;
 }

@@ -6,12 +6,21 @@
  *
  * Mastering Chain:
  *   SFX Voices -> (Dry + Silk-Hall Convolution Reverb Send) -> sfxGain -> masterGain -> Limiter -> Output
- *   User background-music.mp3 (optional, drop-in) ---------> musicGain -> masterGain -> Limiter -> Output
+ *   Primary OST Track (/assets/aistudio/...OST...mp3) --------> musicGain -> masterGain -> Limiter -> Output
  */
 
 import { WinTier } from './types';
 
-export const BACKGROUND_MUSIC_URL = '/assets/audio/background-music.mp3';
+export const BACKGROUND_MUSIC_URL =
+  '/assets/aistudio/Sweet_Bonanza_1000_Music___Complete_Original_OST__UHQ_Audio__MP3_160K__f090c589.mp3';
+
+// Calibrated headroom multiplier for the mastered 160kbps OST so music sits
+// warmly beneath SFX without tripping the -10 dB mastering limiter or fatiguing mobile speakers.
+const MUSIC_HEADROOM_SCALE = 0.35;
+// Measured track tail fade/silence starts ~1.0s before EOF (408.22s / 409.22s);
+// wrapping cleanly just before that point with a gentle crossfade removes loop gaps & clicks.
+const LOOP_END_TAIL_MARGIN_SEC = 1.35;
+const LOOP_START_OFFSET_SEC = 0.025;
 
 export type SoundEventKey =
   | 'click'
@@ -22,12 +31,14 @@ export type SoundEventKey =
   | 'win_medium'
   | 'win_big'
   | 'win_mega'
+  | 'win_epic'
   | 'win_super'
   | 'mult_land'
   | 'mult_low'
   | 'mult_mid'
   | 'mult_x1000'
   | 'scatter_land'
+  | 'scatter_four_lock'
   | 'bonus_discover'
   | 'candy_burst'
   | 'bonus_10fs'
@@ -48,14 +59,16 @@ export const SOUND_ENGINE_REGISTRY: readonly SoundRegistryEntry[] = [
   { key: 'tumble_fall',            category: 'REELS',       minIntervalMs: 90,  description: 'Refined weighted cascade settle' },
   { key: 'win_small',              category: 'WINS',        minIntervalMs: 90,  description: 'Crisp electronic bell chime (small hit)' },
   { key: 'win_medium',             category: 'WINS',        minIntervalMs: 95,  description: 'Layered harmonic chord rise (escalating tumble)' },
-  { key: 'win_big',                category: 'WINS',        minIntervalMs: 300, description: 'Cinematic brass swell + sub punch (Big Win)' },
-  { key: 'win_mega',               category: 'WINS',        minIntervalMs: 300, description: 'Deep bass celebratory surge + shimmer (Mega Win)' },
-  { key: 'win_super',              category: 'WINS',        minIntervalMs: 350, description: 'Royal jackpot climax suite (Super Win)' },
+  { key: 'win_big',                category: 'WINS',        minIntervalMs: 300, description: 'D-major warm brass stab + golden bell arpeggio (Big Win)' },
+  { key: 'win_mega',               category: 'WINS',        minIntervalMs: 300, description: 'F→G festival double-drop + stereo sparkle cascade (Mega Win)' },
+  { key: 'win_epic',               category: 'WINS',        minIntervalMs: 320, description: 'Em→Emaj9 heroic cinema swell + triadic bell peal (Epic Win)' },
+  { key: 'win_super',              category: 'WINS',        minIntervalMs: 350, description: 'Royal Lydian triple-impact jackpot climax suite (Super Mega Win)' },
   { key: 'mult_land',              category: 'MULTIPLIERS', minIntervalMs: 70,  description: 'Deep glossy metallic bomb arrival' },
   { key: 'mult_low',               category: 'MULTIPLIERS', minIntervalMs: 65,  description: 'Sleek electronic activation (X2–X10)' },
   { key: 'mult_mid',               category: 'MULTIPLIERS', minIntervalMs: 75,  description: 'Escalating turbine surge (X15–X100)' },
   { key: 'mult_x1000',             category: 'MULTIPLIERS', minIntervalMs: 450, description: 'Rare legendary cinematic bass drop + brass burst (X1000)' },
   { key: 'scatter_land',           category: 'BONUS',       minIntervalMs: 75,  description: 'Resonant tension bell rising per Scatter' },
+  { key: 'scatter_four_lock',      category: 'BONUS',       minIntervalMs: 420, description: 'Ascending 4+ lollipop chime sequence with shimmering candy resonance' },
   { key: 'bonus_discover',         category: 'BONUS',       minIntervalMs: 400, description: 'Dramatic sudden discovery riser (4+ Lollipops)' },
   { key: 'candy_burst',            category: 'BONUS',       minIntervalMs: 65,  description: 'Mature crystal shatter & sub-pop burst' },
   { key: 'bonus_10fs',             category: 'BONUS',       minIntervalMs: 450, description: 'Cinematic 10 Free Spins celebration suite' },
@@ -96,13 +109,16 @@ class CandyAudioManager {
   private readonly activeNodes = new Set<AudioNode>();
   private readonly maxConcurrentVoices = 48;
 
-  // Separate persistent background music element (user supplies /assets/audio/background-music.mp3)
+  // Persistent single-instance OST background music stream
   private musicAudio: HTMLAudioElement | null = null;
   private musicSourceNode: MediaElementAudioSourceNode | null = null;
   private musicStatus: MusicStatus = 'IDLE';
-  private musicCheckDone = false;
-  private musicAvailable = false;
+  private musicAvailable = true;
   private musicFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private loopCrossfadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastLoopWrapAtMs = -Infinity;
+  private musicPlayPending = false;
+  private needsPlayRetryOnGesture = false;
 
   private soundEnabled = true;
   private musicEnabled = true;
@@ -112,17 +128,75 @@ class CandyAudioManager {
   private unlocked = false;
   private inFreeSpins = false;
   private assetsWarmed = false;
+  private visibilityBound = false;
 
   // ─── INITIALIZATION & STUDIO MASTERING BUS ──────────────────────────
+  private bindVisibilityLifecycle(): void {
+    if (this.visibilityBound || typeof document === 'undefined') return;
+    this.visibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.clearMusicFade();
+        this.clearLoopCrossfade();
+        this.musicPlayPending = false;
+        if (this.musicAudio && !this.musicAudio.paused) {
+          this.musicAudio.pause();
+          this.musicStatus = 'PAUSED';
+        }
+        if (this.ctx && this.musicGain) {
+          try {
+            this.musicGain.gain.cancelScheduledValues(this.ctx.currentTime);
+            this.musicGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
+          } catch {
+            // Ignore closed context
+          }
+        }
+        if (this.ctx && this.ctx.state === 'running') {
+          this.ctx.suspend().catch(() => {});
+        }
+      } else if (this.unlocked) {
+        const anyAudio =
+          this.soundEnabled &&
+          (this.masterVolume > 0 ||
+            this.sfxVolume > 0 ||
+            (this.musicEnabled && this.musicVolume > 0));
+        if (anyAudio && this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().then(
+            () => {
+              if (this.shouldPlayMusic()) {
+                this.syncBackgroundMusic();
+              }
+            },
+            () => {},
+          );
+        }
+        if (anyAudio && this.shouldPlayMusic()) {
+          this.syncBackgroundMusic();
+        }
+      }
+    });
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.disposeMusicElement();
+      this.ctx = null;
+      this.assetsWarmed = false;
+    }
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AC) return null;
-      const ctx = new AC();
+      let ctx: AudioContext;
+      try {
+        ctx = new AC();
+      } catch {
+        return null;
+      }
       this.ctx = ctx;
+      this.bindVisibilityLifecycle();
 
       // Gentle mastering limiter/compressor to keep phone speakers rich & distortion-free
       const limiter = ctx.createDynamicsCompressor();
@@ -215,18 +289,34 @@ class CandyAudioManager {
     return Math.max(0, Math.min(1, v));
   }
 
+  private shouldPlayMusic(): boolean {
+    return (
+      this.soundEnabled &&
+      this.musicEnabled &&
+      this.masterVolume > 0 &&
+      this.musicVolume > 0
+    );
+  }
+
+  private getEffectiveMusicGain(): number {
+    return this.shouldPlayMusic()
+      ? this.clamp01(this.musicVolume) * MUSIC_HEADROOM_SCALE
+      : 0;
+  }
+
   private applyGains(immediate = false): void {
     const targetMaster = this.soundEnabled ? this.clamp01(this.masterVolume) : 0;
     const targetSfx = this.soundEnabled ? this.clamp01(this.sfxVolume) : 0;
-    const targetMusic =
-      this.soundEnabled && this.musicEnabled ? this.clamp01(this.musicVolume) : 0;
+    const targetMusic = this.getEffectiveMusicGain();
 
     if (this.ctx && this.masterGain && this.sfxGain && this.musicGain) {
       const now = this.ctx.currentTime;
       const tau = immediate ? 0.005 : 0.025;
       this.masterGain.gain.setTargetAtTime(targetMaster, now, tau);
       this.sfxGain.gain.setTargetAtTime(targetSfx, now, tau);
-      this.musicGain.gain.setTargetAtTime(targetMusic, now, 0.08);
+      if (this.musicFadeTimer === null && this.loopCrossfadeTimer === null) {
+        this.musicGain.gain.setTargetAtTime(targetMusic, now, immediate ? 0.005 : 0.08);
+      }
     }
     if (this.musicAudio && !this.musicSourceNode) {
       this.musicAudio.volume = targetMaster * targetMusic;
@@ -265,16 +355,18 @@ class CandyAudioManager {
     };
   }
 
-  /** Connects a node cleanly to dry + hall reverb send */
-  private routeSfx(node: AudioNode, reverbAmount = 0.25): void {
-    if (!this.ctx || !this.sfxDryGain || !this.sfxReverbSend) return;
+  /** Connects a node cleanly to dry + hall reverb send; returns send node so caller can disconnect it on voice end */
+  private routeSfx(node: AudioNode, reverbAmount = 0.25): AudioNode | null {
+    if (!this.ctx || !this.sfxDryGain || !this.sfxReverbSend) return null;
     node.connect(this.sfxDryGain);
     if (reverbAmount > 0.01) {
       const send = this.ctx.createGain();
       send.gain.setValueAtTime(reverbAmount, this.ctx.currentTime);
       node.connect(send);
       send.connect(this.sfxReverbSend);
+      return send;
     }
+    return null;
   }
 
   /** Helper: schedules a rich enveloped oscillator voice */
@@ -340,7 +432,8 @@ class CandyAudioManager {
       chain.push(panner);
     }
 
-    this.routeSfx(tail, opts.reverb ?? 0.22);
+    const send = this.routeSfx(tail, opts.reverb ?? 0.22);
+    if (send) chain.push(send);
     this.trackSource(osc, chain);
     osc.start(opts.startTime);
     osc.stop(opts.startTime + opts.attack + opts.decay + 0.03);
@@ -383,8 +476,10 @@ class CandyAudioManager {
 
     src.connect(flt);
     flt.connect(g);
-    this.routeSfx(g, opts.reverb ?? 0.18);
-    this.trackSource(src, [src, flt, g]);
+    const noiseNodes: AudioNode[] = [src, flt, g];
+    const send = this.routeSfx(g, opts.reverb ?? 0.18);
+    if (send) noiseNodes.push(send);
+    this.trackSource(src, noiseNodes);
     src.start(opts.startTime);
     src.stop(opts.startTime + opts.duration + 0.03);
   }
@@ -452,10 +547,8 @@ class CandyAudioManager {
 
   setFreeSpinsMusic(active: boolean): void {
     this.inFreeSpins = active;
-    if (this.ctx && this.musicGain && this.soundEnabled && this.musicEnabled) {
-      const target = this.clamp01(this.musicVolume);
-      this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.3);
-    }
+    // Keep the primary OST flowing continuously across Base Game & Free Spins without restarting
+    this.applyGains();
   }
 
   getMusicStatus(): MusicStatus {
@@ -478,103 +571,232 @@ class CandyAudioManager {
     return this.inFreeSpins;
   }
 
-  // ─── INDEPENDENT BACKGROUND MUSIC SLOT (NO TEMPORARY MUSIC) ────────
-  private async initBackgroundMusicIfNeeded(): Promise<boolean> {
-    if (typeof window === 'undefined') return false;
-    if (this.musicCheckDone) return this.musicAvailable;
-    this.musicCheckDone = true;
-
-    try {
-      const head = await fetch(BACKGROUND_MUSIC_URL, { method: 'HEAD' });
-      const contentType = head.headers.get('content-type') || '';
-      if (!head.ok || contentType.includes('text/html')) {
-        this.musicAvailable = false;
-        this.musicStatus = 'MISSING';
-        return false;
+  // ─── PRIMARY OST BACKGROUND MUSIC ENGINE ───────────────────────────
+  private disposeMusicElement(): void {
+    this.clearMusicFade();
+    this.clearLoopCrossfade();
+    this.musicPlayPending = false;
+    if (this.musicAudio) {
+      try {
+        this.musicAudio.pause();
+        this.musicAudio.removeAttribute('src');
+        this.musicAudio.load();
+      } catch {
+        // Ignore teardown errors
       }
-
-      const audio = new Audio(BACKGROUND_MUSIC_URL);
-      audio.loop = true;
-      audio.preload = 'auto';
-      audio.crossOrigin = 'anonymous';
-      audio.volume = 1;
-
-      const ctx = this.ensureContext();
-      if (ctx && this.musicGain && !this.musicSourceNode) {
-        try {
-          this.musicSourceNode = ctx.createMediaElementSource(audio);
-          this.musicSourceNode.connect(this.musicGain);
-        } catch {
-          this.musicSourceNode = null;
-        }
-      }
-
-      this.musicAudio = audio;
-      this.musicAvailable = true;
-      this.musicStatus = 'READY';
-      return true;
-    } catch {
-      this.musicAvailable = false;
-      this.musicStatus = 'MISSING';
-      return false;
+      this.musicAudio = null;
     }
+    this.musicSourceNode = null;
+  }
+
+  private ensureMusicElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (this.musicAudio) return this.musicAudio;
+    if (!this.musicAvailable) return null;
+
+    const audio = new Audio();
+    audio.src = BACKGROUND_MUSIC_URL;
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', '');
+    audio.volume = 1;
+
+    audio.addEventListener('error', () => {
+      if (this.musicAudio !== audio || !audio.getAttribute('src')) return;
+      this.musicAvailable = false;
+      this.musicPlayPending = false;
+      this.musicStatus = 'MISSING';
+    });
+
+    audio.addEventListener('playing', () => {
+      if (this.musicAudio !== audio) return;
+      this.musicPlayPending = false;
+      this.needsPlayRetryOnGesture = false;
+      this.musicStatus = 'PLAYING';
+    });
+
+    audio.addEventListener('pause', () => {
+      if (this.musicAudio !== audio) return;
+      if (this.musicAvailable && this.musicStatus !== 'MISSING') {
+        this.musicStatus = 'PAUSED';
+      }
+    });
+
+    audio.addEventListener('timeupdate', () => {
+      if (this.musicAudio !== audio || audio.paused) return;
+      if (!Number.isFinite(audio.duration) || audio.duration <= 30) return;
+      if (audio.currentTime < audio.duration - LOOP_END_TAIL_MARGIN_SEC) return;
+
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (nowMs - this.lastLoopWrapAtMs < 3000 || this.loopCrossfadeTimer !== null) return;
+      this.lastLoopWrapAtMs = nowMs;
+
+      this.performSeamlessLoopWrap(audio);
+    });
+
+    audio.addEventListener('ended', () => {
+      if (this.musicAudio !== audio || !this.shouldPlayMusic() || !this.unlocked) return;
+      try {
+        audio.currentTime = LOOP_START_OFFSET_SEC;
+        void audio.play().catch(() => {
+          this.needsPlayRetryOnGesture = true;
+        });
+      } catch {
+        // Ignore
+      }
+    });
+
+    const ctx = this.ensureContext();
+    if (ctx && this.musicGain && !this.musicSourceNode) {
+      try {
+        this.musicSourceNode = ctx.createMediaElementSource(audio);
+        this.musicSourceNode.connect(this.musicGain);
+      } catch {
+        this.musicSourceNode = null;
+      }
+    }
+
+    this.musicAudio = audio;
+    this.musicStatus = 'READY';
+    this.applyGains(true);
+    return audio;
   }
 
   private clearMusicFade(): void {
-    if (this.musicFadeTimer) {
+    if (this.musicFadeTimer !== null) {
       clearTimeout(this.musicFadeTimer);
       this.musicFadeTimer = null;
     }
   }
 
+  private clearLoopCrossfade(): void {
+    if (this.loopCrossfadeTimer !== null) {
+      clearTimeout(this.loopCrossfadeTimer);
+      this.loopCrossfadeTimer = null;
+    }
+  }
+
+  private performSeamlessLoopWrap(audio: HTMLAudioElement): void {
+    if (!this.shouldPlayMusic() || audio.paused) return;
+    const ctx = this.ctx;
+    if (ctx && this.musicGain && this.musicSourceNode) {
+      const now = ctx.currentTime;
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setTargetAtTime(0.0001, now, 0.045);
+
+      this.loopCrossfadeTimer = setTimeout(() => {
+        this.loopCrossfadeTimer = null;
+        if (this.musicAudio !== audio || audio.paused || !this.shouldPlayMusic()) return;
+        try {
+          audio.currentTime = LOOP_START_OFFSET_SEC;
+        } catch {
+          // Ignore seek errors
+        }
+        if (this.ctx && this.musicGain) {
+          const t = this.ctx.currentTime;
+          this.musicGain.gain.cancelScheduledValues(t);
+          this.musicGain.gain.setTargetAtTime(this.getEffectiveMusicGain(), t, 0.09);
+        }
+      }, 150);
+    } else {
+      const targetVol = this.clamp01(this.masterVolume) * this.getEffectiveMusicGain();
+      audio.volume = Math.max(0, targetVol * 0.15);
+      this.loopCrossfadeTimer = setTimeout(() => {
+        this.loopCrossfadeTimer = null;
+        if (this.musicAudio !== audio || audio.paused) return;
+        try {
+          audio.currentTime = LOOP_START_OFFSET_SEC;
+        } catch {
+          // Ignore
+        }
+        audio.volume = this.shouldPlayMusic()
+          ? this.clamp01(this.masterVolume) * this.getEffectiveMusicGain()
+          : 0;
+      }, 120);
+    }
+  }
+
   private syncBackgroundMusic(): void {
     if (typeof window === 'undefined' || !this.unlocked) return;
-    const shouldPlay =
-      this.soundEnabled &&
-      this.musicEnabled &&
-      this.masterVolume > 0 &&
-      this.musicVolume > 0;
+    if (typeof document !== 'undefined' && document.hidden) return;
 
-    void (async () => {
-      const ready = await this.initBackgroundMusicIfNeeded();
-      if (!ready || !this.musicAudio) return;
-
-      this.clearMusicFade();
-      if (shouldPlay) {
-        this.applyGains();
-        if (this.musicAudio.paused) {
-          if (this.ctx && this.musicGain) {
-            this.musicGain.gain.setValueAtTime(0.0001, this.ctx.currentTime);
-            this.musicGain.gain.setTargetAtTime(
-              this.clamp01(this.musicVolume),
-              this.ctx.currentTime,
-              0.38,
-            );
-          }
-          this.musicAudio.play().then(
-            () => {
-              this.musicStatus = 'PLAYING';
-            },
-            () => {
-              this.musicStatus = 'PAUSED';
-            },
-          );
+    const shouldPlay = this.shouldPlayMusic();
+    if (!shouldPlay) {
+      if (!this.musicAudio) return;
+      this.clearLoopCrossfade();
+      if (!this.musicAudio.paused && this.musicFadeTimer === null) {
+        if (this.ctx && this.musicGain && this.musicSourceNode) {
+          const now = this.ctx.currentTime;
+          this.musicGain.gain.cancelScheduledValues(now);
+          this.musicGain.gain.setTargetAtTime(0.0001, now, 0.08);
         }
-      } else if (!this.musicAudio.paused) {
-        if (this.ctx && this.musicGain) {
-          this.musicGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.14);
-        }
+        const targetAudio = this.musicAudio;
         this.musicFadeTimer = setTimeout(() => {
-          this.musicAudio?.pause();
-          this.musicStatus = 'PAUSED';
           this.musicFadeTimer = null;
-        }, 280);
+          if (this.musicAudio === targetAudio && !this.shouldPlayMusic()) {
+            targetAudio.pause();
+            this.musicStatus = 'PAUSED';
+          }
+        }, 240);
       }
-    })();
+      return;
+    }
+
+    const audio = this.ensureMusicElement();
+    if (!audio) return;
+
+    this.clearMusicFade();
+
+    // Already actively playing -> update gains smoothly without restarting or interrupting loop
+    if (!audio.paused && !audio.ended) {
+      this.applyGains();
+      this.musicStatus = 'PLAYING';
+      return;
+    }
+
+    if (this.musicPlayPending) return;
+    this.musicPlayPending = true;
+
+    const targetMusic = this.getEffectiveMusicGain();
+    if (this.ctx && this.musicGain && this.musicSourceNode) {
+      const now = this.ctx.currentTime;
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(0.0001, now);
+      this.musicGain.gain.setTargetAtTime(targetMusic, now + 0.02, 0.34);
+    } else {
+      audio.volume = this.clamp01(this.masterVolume) * targetMusic;
+    }
+
+    try {
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(
+          () => {
+            this.musicPlayPending = false;
+            this.needsPlayRetryOnGesture = false;
+            this.musicStatus = 'PLAYING';
+          },
+          () => {
+            this.musicPlayPending = false;
+            this.needsPlayRetryOnGesture = true;
+            this.musicStatus = 'PAUSED';
+          },
+        );
+      } else {
+        this.musicPlayPending = false;
+        this.musicStatus = 'PLAYING';
+      }
+    } catch {
+      this.musicPlayPending = false;
+      this.needsPlayRetryOnGesture = true;
+      this.musicStatus = 'PAUSED';
+    }
   }
 
   stopAll(): void {
     this.clearMusicFade();
+    this.clearLoopCrossfade();
+    this.musicPlayPending = false;
     for (const node of Array.from(this.activeNodes)) {
       try {
         (node as AudioScheduledSourceNode).stop?.();
@@ -815,7 +1037,7 @@ class CandyAudioManager {
     });
   }
 
-  /** Distinct celebratory suites for BIG WIN, MEGA WIN, and SUPER WIN */
+  /** Distinct celebratory suites for BIG WIN, MEGA WIN, EPIC WIN, and SUPER MEGA WIN */
   playWinTierCelebration(tier: WinTier): void {
     if (tier === WinTier.SUPER) {
       this.playSuperWinFanfare();
@@ -826,114 +1048,314 @@ class CandyAudioManager {
     }
   }
 
-  /** BIG WIN: Strong cinematic brass chord + deep sub impact + golden shimmer */
+  playWinLabelCelebration(label: 'BIG WIN' | 'MEGA WIN' | 'EPIC WIN' | 'SUPER MEGA WIN'): void {
+    if (label === 'SUPER MEGA WIN') {
+      this.playSuperWinFanfare();
+    } else if (label === 'EPIC WIN') {
+      this.playEpicWinFanfare();
+    } else if (label === 'MEGA WIN') {
+      this.playMegaWinFanfare();
+    } else {
+      this.playBigWinFanfare();
+    }
+  }
+
+  /** Studio metallic casino bell/celesta voice (fundamental + crystalline overtone + subtle shimmer) */
+  private bellChime(
+    freq: number,
+    startTime: number,
+    decay: number,
+    peakGain: number,
+    pan = 0,
+    reverb = 0.56,
+  ): void {
+    // Pure warm fundamental
+    this.tone({
+      type: 'sine',
+      freqStart: freq,
+      startTime,
+      attack: 0.004,
+      decay,
+      peakGain,
+      reverb,
+      pan,
+    });
+    // Crisp glassy octave harmonic
+    this.tone({
+      type: 'triangle',
+      freqStart: freq * 2,
+      startTime: startTime + 0.004,
+      attack: 0.003,
+      decay: decay * 0.58,
+      peakGain: peakGain * 0.42,
+      filterHz: 5400,
+      reverb: Math.min(0.8, reverb + 0.08),
+      pan: pan * 0.85,
+    });
+    // Delicate metallic bell partial (2.756× gives unmistakable chime realism)
+    this.tone({
+      type: 'sine',
+      freqStart: freq * 2.756,
+      startTime: startTime + 0.002,
+      attack: 0.002,
+      decay: Math.min(0.38, decay * 0.36),
+      peakGain: peakGain * 0.14,
+      reverb: Math.min(0.8, reverb + 0.1),
+      pan: -pan * 0.6,
+    });
+  }
+
+  /**
+   * Subtle rising chime tick synced to the progressive USD win counter.
+   * Each tier uses its own distinct scale & harmonic texture (rate-limited safely).
+   */
+  playWinCounterTick(
+    label: 'BIG WIN' | 'MEGA WIN' | 'EPIC WIN' | 'SUPER MEGA WIN',
+    progress: number,
+  ): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const minMs = label === 'BIG WIN' ? 120 : label === 'MEGA WIN' ? 105 : 92;
+    const last = this.lastPlayedAt.get('win_small') ?? -Infinity;
+    if (nowMs - last < minMs) return;
+    if (!this.soundEnabled || this.masterVolume <= 0 || this.sfxVolume <= 0) return;
+    if (this.activeNodes.size >= this.maxConcurrentVoices - 4) return;
+    this.lastPlayedAt.set('win_small', nowMs);
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const p = Math.max(0, Math.min(1, progress));
+
+    const scales: Record<'BIG WIN' | 'MEGA WIN' | 'EPIC WIN' | 'SUPER MEGA WIN', number[]> = {
+      'BIG WIN':        [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66],          // D major pentatonic
+      'MEGA WIN':       [698.46, 783.99, 880.0, 1046.5, 1174.66, 1396.91, 1567.98],// F->G bright festival
+      'EPIC WIN':       [659.25, 739.99, 830.61, 987.77, 1108.73, 1318.51, 1479.98],// E major heroic
+      'SUPER MEGA WIN': [783.99, 987.77, 1174.66, 1318.51, 1479.98, 1567.98, 1975.53],// Royal G Lydian
+    };
+    const scale = scales[label];
+    const idx = Math.min(scale.length - 1, Math.floor(p * scale.length));
+    const freq = scale[idx] * (1 + (p * 0.02));
+    const pan = Math.sin(p * Math.PI * 6) * (label === 'BIG WIN' ? 0.25 : 0.55);
+
+    this.tone({
+      type: label === 'EPIC WIN' ? 'triangle' : 'sine',
+      freqStart: freq,
+      startTime: t,
+      attack: 0.003,
+      decay: label === 'BIG WIN' ? 0.14 : 0.19,
+      peakGain: label === 'BIG WIN' ? 0.065 : label === 'MEGA WIN' ? 0.075 : 0.085,
+      filterHz: 5200,
+      reverb: 0.42,
+      pan,
+    });
+
+    if (label !== 'BIG WIN' && (Math.round(p * 12) % 2 === 0)) {
+      this.tone({
+        type: 'sine',
+        freqStart: freq * 1.498, // Sparkling fifth shimmer for Mega / Epic / Super Mega
+        startTime: t + 0.015,
+        attack: 0.003,
+        decay: 0.22,
+        peakGain: 0.048,
+        reverb: 0.52,
+        pan: -pan,
+      });
+    }
+  }
+
+  /** Crisp tier-matched closing bell chord when the win counter locks onto the final USD amount */
+  playWinCounterFinal(label: 'BIG WIN' | 'MEGA WIN' | 'EPIC WIN' | 'SUPER MEGA WIN'): void {
+    if (!this.soundEnabled || this.masterVolume <= 0 || this.sfxVolume <= 0) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+
+    const chords: Record<'BIG WIN' | 'MEGA WIN' | 'EPIC WIN' | 'SUPER MEGA WIN', number[]> = {
+      'BIG WIN':        [587.33, 739.99, 880.0],                         // D major triad
+      'MEGA WIN':       [783.99, 987.77, 1174.66, 1567.98],              // G major crown
+      'EPIC WIN':       [659.25, 830.61, 987.77, 1244.51, 1318.51],      // E maj7 heroic crest
+      'SUPER MEGA WIN': [587.33, 783.99, 987.77, 1174.66, 1479.98, 1975.53], // Grand Lydian peal
+    };
+
+    const notes = chords[label];
+    this.tone({
+      type: 'sine',
+      freqStart: notes[0] * 0.25,
+      freqEnd: 46,
+      startTime: t,
+      attack: 0.005,
+      decay: 0.42,
+      peakGain: label === 'BIG WIN' ? 0.2 : 0.28,
+      reverb: 0.25,
+    });
+
+    notes.forEach((f, i) => {
+      const spread = notes.length > 1 ? (i / (notes.length - 1) - 0.5) * 0.72 : 0;
+      this.bellChime(f, t + i * 0.028, 0.78 + i * 0.06, 0.12 / (1 + i * 0.1), spread, 0.58);
+    });
+  }
+
+  /** BIG WIN: Warm D-major golden brass chord + clean sub hit + 5-note rising bell arpeggio */
   playBigWinFanfare(): void {
     if (!this.canTrigger('win_big')) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const t = ctx.currentTime;
 
-    // Deep punchy impact
+    // Single confident warm sub impact
     this.tone({
       type: 'sine',
-      freqStart: 130,
-      freqEnd: 42,
+      freqStart: 132,
+      freqEnd: 44,
       startTime: t,
       attack: 0.006,
-      decay: 0.58,
-      peakGain: 0.42,
+      decay: 0.54,
+      peakGain: 0.4,
       reverb: 0.22,
     });
-    // Wide luxury D-maj9 brass hit
-    this.brassChord([146.83, 220.0, 293.66, 369.99, 440.0], t, 1.25, 0.12, 2600, 0.52);
-    // Ascending golden arpeggio
-    const arp = [293.66, 369.99, 440.0, 587.33, 739.99, 880.0];
+    // Warm Dmaj9 brass stab
+    this.brassChord([146.83, 220.0, 293.66, 369.99, 440.0], t, 1.15, 0.115, 2500, 0.5);
+    // Crisp 5-note golden bell chime arpeggio
+    const arp = [587.33, 739.99, 880.0, 1108.73, 1174.66];
     arp.forEach((f, i) => {
-      this.tone({
-        type: 'triangle',
-        freqStart: f,
-        startTime: t + 0.06 + i * 0.075,
-        attack: 0.008,
-        decay: 0.68,
-        peakGain: 0.13,
-        filterHz: 4600,
-        reverb: 0.52,
-        pan: (i / (arp.length - 1) - 0.5) * 0.75,
-      });
+      this.bellChime(f, t + 0.06 + i * 0.085, 0.65, 0.115, (i / (arp.length - 1) - 0.5) * 0.68, 0.54);
     });
+    // Soft final sparkle crown ding
+    this.bellChime(1479.98, t + 0.56, 0.9, 0.085, 0.2, 0.62);
   }
 
-  /** MEGA WIN: Escalating festival crescendo with deep bass & electric shimmer */
+  /** MEGA WIN: Energetic F→G festival lift + double syncopated sub drops + stereo bell cascade */
   playMegaWinFanfare(): void {
     if (!this.canTrigger('win_mega')) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const t = ctx.currentTime;
 
-    // Dramatic riser into double sub bass hits
+    // Bright upward shimmer riser
     this.noise({
       startTime: t,
-      duration: 0.35,
+      duration: 0.34,
       filterType: 'bandpass',
-      freqStart: 300,
-      freqEnd: 4200,
-      q: 1.6,
-      attack: 0.24,
-      peakGain: 0.18,
-      reverb: 0.32,
+      freqStart: 380,
+      freqEnd: 4600,
+      q: 1.8,
+      attack: 0.22,
+      peakGain: 0.17,
+      reverb: 0.36,
     });
-    [0, 0.52].forEach((offset, idx) => {
+    // Double syncopated sub punches (distinct rhythm from Big Win)
+    [0, 0.48].forEach((offset, idx) => {
       this.tone({
         type: 'sine',
-        freqStart: idx === 0 ? 138 : 110,
-        freqEnd: 36,
+        freqStart: idx === 0 ? 142 : 122,
+        freqEnd: 38,
         startTime: t + offset,
-        attack: 0.006,
-        decay: 0.72,
-        peakGain: 0.46,
+        attack: 0.005,
+        decay: 0.64,
+        peakGain: 0.44,
         reverb: 0.24,
       });
     });
 
-    // Two-bar ascending majestic brass progression (Dmaj9 -> Emaj9)
-    this.brassChord([146.83, 220, 293.66, 369.99, 493.88], t + 0.02, 0.62, 0.13, 2900, 0.55);
-    this.brassChord([164.81, 246.94, 329.63, 415.30, 554.37], t + 0.52, 1.35, 0.15, 3400, 0.62);
+    // Festival brass lift: Fmaj9 -> Gmaj9
+    this.brassChord([174.61, 220.0, 261.63, 329.63, 392.0], t + 0.02, 0.56, 0.125, 2900, 0.54);
+    this.brassChord([196.0, 246.94, 293.66, 369.99, 440.0], t + 0.48, 1.32, 0.145, 3500, 0.62);
 
-    const sparkle = [587.33, 739.99, 880, 1108.73, 1174.66, 1318.51, 1479.98, 1760];
-    sparkle.forEach((f, i) => {
-      this.tone({
-        type: 'sine',
-        freqStart: f,
-        startTime: t + 0.14 + i * 0.095,
-        attack: 0.006,
-        decay: 0.85,
-        peakGain: 0.12,
-        reverb: 0.62,
-        pan: Math.sin(i * 1.1) * 0.75,
-      });
+    // Stereo-bouncing bright bell cascade
+    const cascade = [698.46, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
+    cascade.forEach((f, i) => {
+      const pan = Math.sin(i * 1.15) * 0.78;
+      this.bellChime(f, t + 0.12 + i * 0.088, 0.78, 0.105, pan, 0.6);
     });
+    // High octave crown finish
+    this.bellChime(1975.53, t + 0.86, 1.05, 0.09, 0, 0.68);
   }
 
-  /** SUPER WIN: Royal jackpot climax suite */
+  /** EPIC WIN: Cinema E-minor → radiant E-major-9th triumph + timpani roll + triadic bell peal */
+  playEpicWinFanfare(): void {
+    if (!this.canTrigger('win_epic')) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+
+    // Dramatic timpani anticipation double-tap resolving into deep hero drop
+    [0, 0.16, 0.54].forEach((offset, idx) => {
+      this.tone({
+        type: 'sine',
+        freqStart: idx === 2 ? 158 : 112,
+        freqEnd: idx === 2 ? 34 : 52,
+        startTime: t + offset,
+        attack: 0.005,
+        decay: idx === 2 ? 0.96 : 0.24,
+        peakGain: idx === 2 ? 0.48 : 0.26,
+        reverb: idx === 2 ? 0.34 : 0.22,
+      });
+    });
+
+    // Sweeping shimmer swell bridges minor tension into major glory
+    this.noise({
+      startTime: t,
+      duration: 0.58,
+      filterType: 'bandpass',
+      freqStart: 240,
+      freqEnd: 5200,
+      q: 1.5,
+      attack: 0.44,
+      peakGain: 0.19,
+      reverb: 0.48,
+    });
+
+    // Heroic chord shift: Em9 tension -> Radiant Emaj9 crest
+    this.brassChord([164.81, 196.0, 246.94, 293.66, 369.99], t + 0.04, 0.56, 0.13, 2400, 0.54);
+    this.brassChord([164.81, 207.65, 246.94, 311.13, 369.99, 493.88], t + 0.54, 1.75, 0.155, 3850, 0.68);
+
+    // Lush triadic bell peal ringing left, right, and center
+    const peal: Array<{ f: number; delay: number; pan: number }> = [
+      { f: 659.25, delay: 0.56, pan: -0.75 },
+      { f: 830.61, delay: 0.68, pan: 0.75 },
+      { f: 987.77, delay: 0.80, pan: -0.45 },
+      { f: 1244.51, delay: 0.92, pan: 0.45 },
+      { f: 1318.51, delay: 1.06, pan: 0.0 },
+      { f: 1661.22, delay: 1.24, pan: -0.35 },
+      { f: 1975.53, delay: 1.26, pan: 0.35 },
+    ];
+    for (const note of peal) {
+      this.bellChime(note.f, t + note.delay, 1.15, 0.105, note.pan, 0.68);
+    }
+  }
+
+  /** SUPER MEGA WIN: Distinct royal jackpot climax suite (C -> D -> G -> C Lydian triple-impact) */
   playSuperWinFanfare(): void {
     if (!this.canTrigger('win_super')) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const t = ctx.currentTime;
 
-    this.playMegaWinFanfare();
-    this.tone({
-      type: 'sawtooth',
-      freqStart: 73.42,
-      startTime: t + 0.8,
-      attack: 0.04,
-      decay: 1.5,
-      peakGain: 0.22,
-      filterHz: 260,
-      filterEndHz: 680,
-      reverb: 0.4,
+    // Triple royal bass strike
+    [0, 0.46, 0.96].forEach((offset, idx) => {
+      this.tone({
+        type: 'sine',
+        freqStart: 130 + idx * 18,
+        freqEnd: 32,
+        startTime: t + offset,
+        attack: 0.005,
+        decay: idx === 2 ? 1.25 : 0.58,
+        peakGain: 0.44 + idx * 0.03,
+        reverb: 0.34,
+      });
     });
-    this.brassChord([196.0, 293.66, 392.0, 493.88, 587.33, 739.99], t + 0.95, 1.75, 0.14, 3800, 0.68);
+
+    // Regal ascending brass progression: Cmaj9 -> Dmaj9 -> Gmaj9(add#11)
+    this.brassChord([130.81, 196.0, 246.94, 293.66, 329.63], t + 0.02, 0.52, 0.125, 2800, 0.56);
+    this.brassChord([146.83, 220.0, 277.18, 329.63, 369.99], t + 0.46, 0.56, 0.135, 3300, 0.6);
+    this.brassChord([196.0, 246.94, 293.66, 369.99, 440.0, 587.33], t + 0.96, 1.95, 0.16, 4100, 0.72);
+
+    // Shimmering royal coin/bell rain across full stereo field
+    const rain = [783.99, 987.77, 1174.66, 1318.51, 1479.98, 1567.98, 1760.0, 1975.53, 2349.32];
+    rain.forEach((f, i) => {
+      const pan = Math.sin(i * 0.95) * 0.85;
+      this.bellChime(f, t + 0.14 + i * 0.115, 1.05, 0.095, pan, 0.68);
+    });
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -1165,6 +1587,172 @@ class CandyAudioManager {
       decay: 0.38,
       peakGain: 0.09,
       reverb: 0.52,
+    });
+  }
+
+  /** Subtle rising suspense shimmer when Scatter tease slows down remaining columns */
+  playScatterTeasePulse(colIndex: number): void {
+    if (!this.canTrigger('scatter_land', true)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const pitchLift = Math.pow(1.12, Math.max(0, colIndex - 2));
+
+    this.noise({
+      startTime: t,
+      duration: 0.38,
+      filterType: 'bandpass',
+      freqStart: 420 * pitchLift,
+      freqEnd: 1650 * pitchLift,
+      q: 2.2,
+      attack: 0.16,
+      peakGain: 0.08,
+      reverb: 0.42,
+    });
+    this.tone({
+      type: 'triangle',
+      freqStart: 440 * pitchLift,
+      freqEnd: 587.33 * pitchLift,
+      startTime: t,
+      attack: 0.08,
+      decay: 0.42,
+      peakGain: 0.1,
+      filterHz: 2600,
+      reverb: 0.48,
+    });
+  }
+
+  /**
+   * Ascending pitch chime sequence + immersive candy-glass resonance triggered
+   * immediately when 4 (or more) lollipop Scatter symbols lock onto the reels.
+   */
+  playFourScatterLockSequence(scatterCount = 4): void {
+    if (!this.canTrigger('scatter_four_lock', true)) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxDryGain) return;
+    const t = ctx.currentTime;
+
+    // 1. Grounded velvet sub bloom so the 4-scatter lock feels warm & exciting
+    this.tone({
+      type: 'sine',
+      freqStart: 110.0,
+      freqEnd: 73.42,
+      startTime: t,
+      attack: 0.045,
+      decay: 1.05,
+      peakGain: 0.24,
+      reverb: 0.18,
+    });
+
+    // 2. Ascending 4-note (+ optional 5th/6th) luminous D-major / Lydian crystal chime run
+    const baseNotes = [
+      { freq: 587.33, off: 0.0, pan: -0.46, gain: 0.21, decay: 0.72 }, // D5
+      { freq: 739.99, off: 0.11, pan: -0.16, gain: 0.23, decay: 0.78 }, // F#5
+      { freq: 880.0, off: 0.22, pan: 0.16, gain: 0.25, decay: 0.86 }, // A5
+      { freq: 1174.66, off: 0.33, pan: 0.46, gain: 0.28, decay: 1.15 }, // D6 crown
+    ];
+    if (scatterCount >= 5) {
+      baseNotes.push({ freq: 1318.51, off: 0.43, pan: 0.0, gain: 0.26, decay: 1.2 }); // E6
+    }
+    if (scatterCount >= 6) {
+      baseNotes.push({ freq: 1479.98, off: 0.52, pan: 0.0, gain: 0.28, decay: 1.3 }); // F#6
+    }
+
+    for (const n of baseNotes) {
+      this.bellChime(n.freq, t + n.off, n.decay, n.gain, n.pan, 0.56);
+    }
+
+    // 3. Immersive candy-glass singing-bowl resonance chord with LFO pitch shimmer & bandpass sweep
+    const resonanceFreqs = [
+      { freq: 293.66, detune: -6, pan: -0.35, gain: 0.1 }, // D4
+      { freq: 440.0, detune: 5, pan: 0.35, gain: 0.095 }, // A4
+      { freq: 739.99, detune: -4, pan: 0.0, gain: 0.075 }, // F#5
+    ];
+
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(5.6, t + 0.08);
+    lfoGain.gain.setValueAtTime(4.2, t + 0.08);
+    lfo.connect(lfoGain);
+
+    const bowlFilter = ctx.createBiquadFilter();
+    bowlFilter.type = 'lowpass';
+    bowlFilter.Q.setValueAtTime(3.2, t);
+    bowlFilter.frequency.setValueAtTime(520, t);
+    bowlFilter.frequency.exponentialRampToValueAtTime(3400, t + 0.42);
+    bowlFilter.frequency.exponentialRampToValueAtTime(1250, t + 1.48);
+
+    const bowlNodes: AudioNode[] = [lfo, lfoGain, bowlFilter];
+    const oscs: OscillatorNode[] = [];
+
+    for (const rf of resonanceFreqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(rf.freq, t + 0.05);
+      osc.detune.setValueAtTime(rf.detune, t + 0.05);
+      lfoGain.connect(osc.frequency);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + 0.05);
+      g.gain.linearRampToValueAtTime(rf.gain, t + 0.36);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.52);
+
+      osc.connect(g);
+      bowlNodes.push(osc, g);
+      oscs.push(osc);
+
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(rf.pan, t + 0.05);
+        g.connect(panner);
+        panner.connect(bowlFilter);
+        bowlNodes.push(panner);
+      } else {
+        g.connect(bowlFilter);
+      }
+    }
+
+    const bowlSend = this.routeSfx(bowlFilter, 0.72);
+    if (bowlSend) bowlNodes.push(bowlSend);
+    this.trackSource(lfo, bowlNodes);
+    for (const osc of oscs) {
+      osc.start(t + 0.05);
+      osc.stop(t + 1.56);
+    }
+    lfo.start(t + 0.05);
+    lfo.stop(t + 1.56);
+
+    // 4. Delicate high spun-sugar shimmer pings echoing in the silk hall
+    const sparkles = [
+      { freq: 1760.0, off: 0.39, pan: -0.58 }, // A6
+      { freq: 2349.32, off: 0.49, pan: 0.52 }, // D7
+      { freq: 2959.96, off: 0.61, pan: 0.0 }, // F#7
+    ];
+    for (const sp of sparkles) {
+      this.tone({
+        type: 'sine',
+        freqStart: sp.freq,
+        startTime: t + sp.off,
+        attack: 0.004,
+        decay: 0.68,
+        peakGain: 0.075,
+        reverb: 0.76,
+        pan: sp.pan,
+      });
+    }
+
+    // 5. Soft airy bandpass whoosh tying the four locks together
+    this.noise({
+      startTime: t,
+      duration: 0.62,
+      filterType: 'bandpass',
+      freqStart: 620,
+      freqEnd: 2900,
+      q: 2.6,
+      attack: 0.24,
+      peakGain: 0.065,
+      reverb: 0.56,
     });
   }
 
